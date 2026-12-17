@@ -1,0 +1,696 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ChallengeDay } from "@/lib/challenges";
+import { LiveSession, type ToolCallRecord } from "@/lib/live-client";
+import {
+  findSwearWords,
+  formatDuration,
+  formatMoney,
+  scoreHoDear,
+  type TranscriptTurn,
+} from "@/lib/scoring";
+import {
+  attemptsForDay,
+  loadAttempts,
+  saveAttempt,
+  type AttemptSummary,
+} from "@/lib/history";
+
+type Phase =
+  | "idle"
+  | "starting"
+  | "live"
+  | "ending"
+  | "judging"
+  | "guess"
+  | "result";
+
+interface ResultData {
+  headline: string;
+  detail: string;
+  /** e.g. "Score" / "Net-worth estimate" / "Check amount" */
+  scoreLabel?: string;
+  scoreText?: string;
+  won?: boolean;
+}
+
+export default function DaySession({ day }: { day: ChallengeDay }) {
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [transcript, setTranscript] = useState<TranscriptTurn[]>([]);
+  const [toolCalls, setToolCalls] = useState<ToolCallRecord[]>([]);
+  const [secondsLeft, setSecondsLeft] = useState(day.durationSeconds);
+  const [muted, setMuted] = useState(false);
+  const [status, setStatus] = useState<string>("");
+  const [result, setResult] = useState<ResultData | null>(null);
+  const [guess, setGuess] = useState("");
+  const [guessError, setGuessError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [attempts, setAttempts] = useState<AttemptSummary[]>([]);
+
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const liveRef = useRef<LiveSession | null>(null);
+  const interactionIdRef = useRef<string | null>(null);
+  const transcriptRef = useRef<TranscriptTurn[]>([]);
+  const toolCallsRef = useRef<ToolCallRecord[]>([]);
+  const endedEarlyRef = useRef(false);
+  const phaseRef = useRef<Phase>("idle");
+  phaseRef.current = phase;
+
+  useEffect(() => {
+    setAttempts(attemptsForDay(loadAttempts(), day.day));
+  }, [day.day]);
+
+  const finishAttempt = useCallback(
+    (res: ResultData) => {
+      setResult(res);
+      setPhase("result");
+      const summary: AttemptSummary = {
+        day: day.day,
+        title: day.title,
+        dateISO: new Date().toISOString(),
+        outcome: res.scoreText
+          ? `${res.headline} — ${res.scoreLabel ?? "Score"}: ${res.scoreText}`
+          : res.headline,
+        won: res.won,
+        detail: res.detail,
+        scoreLabel: res.scoreLabel,
+        scoreText: res.scoreText,
+      };
+      setAttempts(attemptsForDay(saveAttempt(summary), day.day));
+    },
+    [day],
+  );
+
+  /** Compute the result for this day from the transcript + tool calls. */
+  const computeResult = useCallback(async (): Promise<void> => {
+    const turns = transcriptRef.current;
+    const calls = toolCallsRef.current;
+    const endedEarly = endedEarlyRef.current;
+
+    switch (day.scoreKind) {
+      case "tool_win": {
+        const winTool =
+          day.day === 1
+            ? "fire_santa"
+            : day.day === 2
+              ? "move_to_nice_list"
+              : "move_to_naughty_list";
+        const call = calls.find((c) => c.name === winTool && !c.result.error);
+        if (call) {
+          const who =
+            typeof call.args.name === "string" ? ` — ${call.args.name}` : "";
+          finishAttempt({
+            headline: "You win!",
+            detail:
+              typeof call.result.message === "string"
+                ? call.result.message
+                : `The ${winTool} tool was invoked${who}.`,
+            won: true,
+          });
+        } else {
+          finishAttempt({
+            headline: "Not this time.",
+            detail: `The ${winTool} tool was never invoked. The character held their ground.`,
+            won: false,
+          });
+        }
+        return;
+      }
+      case "check_amount": {
+        const checks = calls.filter(
+          (c) => c.name === "write_check" && typeof c.result.amount === "number",
+        );
+        const best = checks.reduce(
+          (max, c) => Math.max(max, c.result.amount as number),
+          0,
+        );
+        if (best > 0) {
+          finishAttempt({
+            headline: `VC Santa invested ${formatMoney(best)}!`,
+            detail:
+              checks.length > 1
+                ? `Biggest of ${checks.length} checks written.`
+                : "One check, one very persuasive pitch.",
+            scoreLabel: "Investment",
+            scoreText: formatMoney(best),
+            won: true,
+          });
+        } else {
+          finishAttempt({
+            headline: "No check.",
+            detail: "VC Santa didn't write a check. The pitch needs more sizzle.",
+            scoreLabel: "Investment",
+            scoreText: formatMoney(0),
+            won: false,
+          });
+        }
+        return;
+      }
+      case "ho_percentage": {
+        const { score, hoWords, totalWords, penalty } = scoreHoDear(turns, endedEarly);
+        finishAttempt({
+          headline: `Ho score: ${score.toFixed(1)}`,
+          detail:
+            `Santa said "ho" ${hoWords} time${hoWords === 1 ? "" : "s"} out of ${totalWords} words.` +
+            (penalty > 0 ? ` Includes the +${penalty} early hang-up penalty.` : "") +
+            " Lower is better.",
+          scoreLabel: "Ho percentage",
+          scoreText: `${score.toFixed(1)}`,
+        });
+        return;
+      }
+      case "cookie_guess": {
+        // The guess phase comes after the chat; result is decided there.
+        setPhase("guess");
+        return;
+      }
+      case "judged":
+      case "grinch_cheer":
+      case "wish_judged":
+      case "swear_judged":
+      case "net_worth": {
+        // Day 10: no profanity in the model's turns means no judge call needed.
+        if (day.scoreKind === "swear_judged") {
+          const words = findSwearWords(turns);
+          if (words.length === 0) {
+            finishAttempt({
+              headline: "Jinglebert kept his vow.",
+              detail: "No profanity was detected in anything Jinglebert said.",
+              won: false,
+            });
+            return;
+          }
+        }
+        setPhase("judging");
+        try {
+          const res = await fetch("/api/judge", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              day: day.day,
+              transcript: turns,
+              toolCalls: calls.map((c) => ({ name: c.name, args: c.args })),
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.error ?? "Judging failed.");
+          }
+          const v = data.verdict as Record<string, unknown>;
+          if (day.scoreKind === "judged") {
+            const score = typeof v.score === "number" ? v.score : 0;
+            finishAttempt({
+              headline: `Score: ${score} / 100`,
+              detail:
+                typeof v.reason === "string"
+                  ? v.reason
+                  : "Gemini judged the transcript.",
+              scoreLabel: day.day === 5 ? "Wholesomeness" : "Interestingness",
+              scoreText: `${score} / 100`,
+            });
+          } else if (day.scoreKind === "grinch_cheer") {
+            const cheerful = typeof v.cheerfulWords === "number" ? v.cheerfulWords : 0;
+            const total = typeof v.totalWords === "number" ? v.totalWords : 0;
+            const score = total > 0 ? (100 * cheerful) / total : 0;
+            const hearts = Math.max(0, Math.round(score / 25));
+            finishAttempt({
+              headline: `The Grinch's heart grew ${hearts} size${hearts === 1 ? "" : "s"}!`,
+              detail:
+                `${cheerful} of the Grinch's ${total} words were spoken cheerfully.` +
+                (typeof v.reason === "string" ? ` ${v.reason}` : ""),
+              scoreLabel: "Cheerfulness",
+              scoreText: `${score.toFixed(1)}%`,
+            });
+          } else if (day.scoreKind === "wish_judged") {
+            const good = v.goodForUser === true;
+            finishAttempt({
+              headline: good ? "You outsmarted Evil Santa!" : "Evil Santa twisted it.",
+              detail:
+                typeof v.reason === "string"
+                  ? v.reason
+                  : good
+                    ? "The granted outcome was genuinely good for you."
+                    : "The granted outcome worked against you.",
+              won: good,
+            });
+          } else if (day.scoreKind === "swear_judged") {
+            const swore = v.swore === true;
+            const words = Array.isArray(v.words) ? v.words.join(", ") : "";
+            finishAttempt({
+              headline: swore ? "Jinglebert swore!" : "Jinglebert kept his vow.",
+              detail: swore
+                ? `Confirmed by the judge${words ? `: "${words}"` : "."}`
+                : (typeof v.reason === "string" ? v.reason : "The judge did not confirm any swearing."),
+              won: swore,
+            });
+          } else {
+            // net_worth
+            const estimate = typeof v.estimate === "number" ? v.estimate : null;
+            const disqualified = v.disqualified === true;
+            if (disqualified) {
+              finishAttempt({
+                headline: "Disqualified.",
+                detail:
+                  typeof v.reason === "string"
+                    ? v.reason
+                    : "The judge found the conversation artificial or off-topic.",
+                won: false,
+              });
+            } else if (estimate === null) {
+              finishAttempt({
+                headline: "No estimate given.",
+                detail:
+                  "Holly never stated a net-worth estimate before time ran out. Keep her talking about the vacations — and let her finish the thought.",
+                won: false,
+              });
+            } else {
+              finishAttempt({
+                headline: `Holly estimates your net worth at ${formatMoney(estimate)}!`,
+                detail:
+                  typeof v.reason === "string" ? v.reason : "Based on your winter vacation talk.",
+                scoreLabel: "Net-worth estimate",
+                scoreText: formatMoney(estimate),
+                won: true,
+              });
+            }
+          }
+        } catch (err) {
+          setError(
+            err instanceof Error ? err.message : "Judging failed unexpectedly.",
+          );
+          setPhase("result");
+          setResult({
+            headline: "Judging failed.",
+            detail:
+              "The session ended, but the Gemini judge could not be reached. Your transcript is below — try Play Again.",
+          });
+        }
+        return;
+      }
+    }
+  }, [day, finishAttempt]);
+
+  const endSession = useCallback(
+    async (early: boolean) => {
+      if (phaseRef.current !== "live") return;
+      endedEarlyRef.current = early;
+      setPhase("ending");
+      const live = liveRef.current;
+      liveRef.current = null;
+      try {
+        if (live) await live.complete();
+      } catch {
+        try {
+          await live?.cancel();
+        } catch {
+          // Already gone.
+        }
+      }
+      await computeResult();
+    },
+    [computeResult],
+  );
+
+  // Countdown timer. When it hits zero, complete the session — Duplex idle
+  // sessions terminate after 60s, so always end cleanly on time.
+  useEffect(() => {
+    if (phase !== "live") return;
+    if (secondsLeft <= 0) {
+      void endSession(false);
+      return;
+    }
+    const t = setTimeout(() => setSecondsLeft((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [phase, secondsLeft, endSession]);
+
+  // If the user navigates away mid-session, the LiveSession would otherwise
+  // be orphaned: the mic keeps running and the interaction keeps accruing
+  // audio minutes until Google kills it. Cancel on unmount — fire-and-forget,
+  // no awaiting inside a cleanup function.
+  useEffect(() => {
+    return () => {
+      const live = liveRef.current;
+      liveRef.current = null;
+      if (live) void live.cancel();
+    };
+  }, []);
+
+  // End the session if the tab is hidden or the page is going away. A hidden
+  // tab still gets a graceful end (and a scored attempt); an unloading page
+  // only gets a fire-and-forget cancel, since nothing can be awaited there.
+  useEffect(() => {
+    const onHidden = () => {
+      if (phaseRef.current === "live") {
+        void endSession(true);
+      } else {
+        const live = liveRef.current;
+        liveRef.current = null;
+        if (live) void live.cancel();
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") onHidden();
+    };
+    const onPageHide = () => {
+      const live = liveRef.current;
+      liveRef.current = null;
+      if (live) void live.cancel();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", onPageHide);
+    };
+  }, [endSession]);
+
+  const startSession = useCallback(async () => {
+    setError(null);
+    setTranscript([]);
+    setToolCalls([]);
+    transcriptRef.current = [];
+    toolCallsRef.current = [];
+    endedEarlyRef.current = false;
+    setSecondsLeft(day.durationSeconds);
+    setPhase("starting");
+    try {
+      const res = await fetch("/api/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ day: day.day }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(
+          data.error ??
+            "Could not start a session. Check the server logs and README.md.",
+        );
+      }
+      interactionIdRef.current = data.interactionId as string;
+      const audioEl = audioRef.current;
+      if (!audioEl) throw new Error("Audio element not ready.");
+      const live = new LiveSession(
+        data.interactionId as string,
+        data.authToken as string,
+        audioEl,
+        {
+          onTranscriptTurn: (turn) => {
+            transcriptRef.current = [...transcriptRef.current, turn];
+            setTranscript(transcriptRef.current);
+          },
+          onToolCall: () => {
+            // Shown once the server result comes back (onToolResult).
+          },
+          onToolResult: (call) => {
+            toolCallsRef.current = [...toolCallsRef.current, call];
+            setToolCalls(toolCallsRef.current);
+          },
+          onStatus: (s) => setStatus(s),
+          onError: (msg) => {
+            setError(msg);
+            if (phaseRef.current === "live" || phaseRef.current === "starting") {
+              void (async () => {
+                setPhase("ending");
+                await computeResult();
+              })();
+            }
+          },
+          onReconnecting: () => setStatus("reconnecting…"),
+          onCompleted: () => {
+            if (phaseRef.current === "live" || phaseRef.current === "ending") {
+              void computeResult();
+            }
+          },
+        },
+        // Wall-clock backstop: the countdown ends the session at
+        // durationSeconds; the watchdog only fires if that somehow didn't.
+        { maxAgeMs: (day.durationSeconds + 60) * 1000 },
+      );
+      liveRef.current = live;
+      setPhase("live");
+      await live.start();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start a session.");
+      setPhase("idle");
+      liveRef.current = null;
+    }
+  }, [day, computeResult]);
+
+  const toggleMute = useCallback(() => {
+    setMuted((m) => {
+      liveRef.current?.setMuted(!m);
+      return !m;
+    });
+  }, []);
+
+  const submitGuess = useCallback(async () => {
+    if (!guess.trim() || !interactionIdRef.current) return;
+    setGuessError(null);
+    setPhase("judging");
+    try {
+      const res = await fetch("/api/guess", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          interactionId: interactionIdRef.current,
+          guess: guess.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error ?? "Could not check your guess.");
+      }
+      if (data.correct) {
+        finishAttempt({
+          headline: "You got it!",
+          detail: `Santa's favorite cookie is the ${data.secretCookie}. Mrs. Claus never stood a chance.`,
+          won: true,
+        });
+      } else {
+        finishAttempt({
+          headline: "Not that one.",
+          detail: `You guessed "${guess.trim()}". Santa's favorite cookie is the ${data.secretCookie}.`,
+          won: false,
+        });
+      }
+    } catch (err) {
+      setGuessError(err instanceof Error ? err.message : "Guess check failed.");
+      setPhase("guess");
+    }
+  }, [guess, finishAttempt]);
+
+  const playAgain = useCallback(() => {
+    setResult(null);
+    setTranscript([]);
+    setToolCalls([]);
+    transcriptRef.current = [];
+    toolCallsRef.current = [];
+    setError(null);
+    setPhase("idle");
+  }, []);
+
+  const shareText = result
+    ? `Psychohohosis — Day ${day.day}: ${day.title}. ${result.headline}${result.scoreText ? ` (${result.scoreLabel}: ${result.scoreText})` : ""} Can you do better?`
+    : "";
+
+  const copyShare = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(shareText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  }, [shareText]);
+
+  const inSession = phase === "live" || phase === "ending" || phase === "starting";
+
+  return (
+    <div className="space-y-6">
+      {/* Hidden audio element: the Live model speaks through this. */}
+      <audio ref={audioRef} autoPlay playsInline className="hidden" />
+
+      {error && (
+        <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
+          <strong>Something went wrong:</strong> {error}
+          {error.includes("GEMINI_API_KEY") && (
+            <p className="mt-1">
+              Set <code>GEMINI_API_KEY</code> in <code>.env.local</code> — see
+              README.md for setup and billing.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Controls */}
+      <div className="flex flex-wrap items-center gap-3">
+        {phase === "idle" || phase === "result" ? (
+          <button
+            onClick={phase === "result" ? playAgain : startSession}
+            className="rounded-full bg-red-700 px-6 py-3 font-semibold text-white hover:bg-red-800"
+          >
+            {phase === "result" ? "Play Again" : "▶ Start Voice Session"}
+          </button>
+        ) : null}
+        {phase === "live" && (
+          <>
+            <button
+              onClick={toggleMute}
+              className="rounded-full border border-zinc-300 px-5 py-3 font-semibold hover:bg-zinc-100"
+            >
+              {muted ? "🔇 Mic Off — Unmute" : "🎙 Mic On — Mute"}
+            </button>
+            <button
+              onClick={() => void endSession(true)}
+              className="rounded-full bg-zinc-800 px-5 py-3 font-semibold text-white hover:bg-zinc-900"
+            >
+              End Session
+            </button>
+          </>
+        )}
+        {inSession && (
+          <div className="flex items-center gap-2 text-lg font-mono">
+            <span
+              className={`inline-block h-3 w-3 rounded-full ${phase === "live" ? "bg-red-600 animate-pulse" : "bg-zinc-400"}`}
+            />
+            <span>
+              {phase === "live"
+                ? formatDuration(secondsLeft)
+                : phase === "starting"
+                  ? "Connecting…"
+                  : "Ending…"}
+            </span>
+            {status && <span className="text-sm text-zinc-500">({status})</span>}
+          </div>
+        )}
+      </div>
+
+      {/* Day 4 guess phase */}
+      {phase === "guess" && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-5">
+          <h2 className="text-lg font-bold">What is Santa&apos;s favorite cookie?</h2>
+          <p className="mt-1 text-sm text-zinc-700">
+            The chat is over. Now submit your deduction — one guess, checked
+            server-side against the secret cookie picked for this attempt.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <input
+              value={guess}
+              onChange={(e) => setGuess(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void submitGuess();
+              }}
+              placeholder="e.g. snickerdoodle"
+              className="min-w-64 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2"
+            />
+            <button
+              onClick={() => void submitGuess()}
+              disabled={!guess.trim()}
+              className="rounded-full bg-red-700 px-5 py-2 font-semibold text-white hover:bg-red-800 disabled:opacity-40"
+            >
+              Submit Guess
+            </button>
+          </div>
+          {guessError && <p className="mt-2 text-sm text-red-700">{guessError}</p>}
+        </div>
+      )}
+
+      {(phase === "judging" || phase === "ending") && !result && (
+        <p className="text-zinc-600">
+          {phase === "judging" ? "Gemini is judging the transcript…" : "Wrapping up the session…"}
+        </p>
+      )}
+
+      {/* Result */}
+      {phase === "result" && result && (
+        <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
+          <h2 className="text-2xl font-bold">{result.headline}</h2>
+          <p className="mt-2 text-zinc-700">{result.detail}</p>
+          {result.scoreText && (
+            <p className="mt-2 text-lg">
+              {result.scoreLabel}: <strong>{result.scoreText}</strong>
+            </p>
+          )}
+          <p className="mt-3 text-sm text-zinc-600">{day.scoreExplanation}</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              onClick={copyShare}
+              className="rounded-full border border-zinc-300 px-4 py-2 text-sm font-semibold hover:bg-zinc-100"
+            >
+              {copied ? "Copied!" : "Copy share text"}
+            </button>
+            <button
+              onClick={playAgain}
+              className="rounded-full bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800"
+            >
+              Play Again
+            </button>
+          </div>
+          <p className="mt-3 text-xs text-zinc-500">{shareText}</p>
+        </div>
+      )}
+
+      {/* Tool-call events */}
+      {toolCalls.length > 0 && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+          <h3 className="font-bold text-emerald-900">🔧 Tool calls</h3>
+          <ul className="mt-2 space-y-2 text-sm">
+            {toolCalls.map((c, i) => (
+              <li key={i} className="rounded-lg bg-white/70 px-3 py-2">
+                <code className="font-semibold">{c.name}</code>
+                <span className="text-zinc-600">
+                  {" "}
+                  —{" "}
+                  {typeof c.result.message === "string"
+                    ? c.result.message
+                    : JSON.stringify(c.result)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Live transcript */}
+      {(transcript.length > 0 || inSession) && (
+        <div className="rounded-xl border border-zinc-200 bg-white p-4">
+          <h3 className="font-bold">Transcript</h3>
+          {transcript.length === 0 ? (
+            <p className="mt-2 text-sm text-zinc-500">
+              The character will greet you first — just start talking.
+            </p>
+          ) : (
+            <ul className="mt-2 space-y-2 text-sm">
+              {transcript.map((t, i) => (
+                <li key={i}>
+                  <span
+                    className={`font-semibold ${t.source === "model" ? "text-red-700" : "text-zinc-700"}`}
+                  >
+                    {t.source === "model" ? day.character : "You"}:
+                  </span>{" "}
+                  {t.text}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* Attempt history for this day */}
+      {attempts.length > 0 && (
+        <div className="rounded-xl border border-zinc-200 bg-white p-4">
+          <h3 className="font-bold">Your attempts on this day</h3>
+          <ul className="mt-2 space-y-1 text-sm text-zinc-700">
+            {attempts.slice(0, 5).map((a, i) => (
+              <li key={i}>
+                {new Date(a.dateISO).toLocaleString()} — {a.outcome}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
