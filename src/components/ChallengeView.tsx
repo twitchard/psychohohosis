@@ -1,26 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import {
   NAUGHTY_LIST,
   NICE_LIST,
   type ChallengeDay,
 } from "@/lib/challenges";
-import { formatDuration } from "@/lib/scoring";
 import DaySession from "@/components/DaySession";
 
-export default function ChallengeView({
-  day,
-  eyebrow,
-  backHref,
-  backLabel,
-}: {
-  day: ChallengeDay;
-  /** Small label above the header, e.g. "Today's challenge". */
-  eyebrow?: string;
-  backHref?: string;
-  backLabel?: string;
-}) {
+export default function ChallengeView({ day }: { day: ChallengeDay }) {
   // The prompt shown here is the base prompt; at session creation the
   // server substitutes the list/cookie placeholders and appends a
   // greet-first instruction (see lib/challenges.ts buildSystemPrompt).
@@ -30,42 +17,88 @@ export default function ChallengeView({
     .replaceAll("{{santas_favorite_cookie}}", "〈secret — picked per attempt〉");
 
   return (
-    <div className="space-y-6">
-      {backHref && (
-        <Link
-          href={backHref}
-          className="text-sm font-semibold text-red-700 hover:underline"
-        >
-          {backLabel ?? "← Back"}
-        </Link>
+    <div className="space-y-8 text-center">
+      <div className="flex justify-end">
+        <details className="relative text-left">
+          <summary
+            aria-label="Menu"
+            className="cursor-pointer list-none rounded-full border border-zinc-300 p-2 text-zinc-600 hover:bg-white"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className="h-5 w-5"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="5" r="1.8" />
+              <circle cx="12" cy="12" r="1.8" />
+              <circle cx="12" cy="19" r="1.8" />
+            </svg>
+          </summary>
+          <div className="absolute right-0 z-10 mt-2 w-80 rounded-xl border border-zinc-200 bg-white p-4 text-sm shadow-lg">
+            <details>
+              <summary className="cursor-pointer font-semibold">
+                System Prompt
+              </summary>
+              <pre className="mt-2 whitespace-pre-wrap text-xs text-zinc-700">
+                {shownPrompt}
+              </pre>
+              <p className="mt-2 text-xs text-zinc-500">
+                Voice: {day.voice} · Model: gemini-live-duplex-1
+              </p>
+            </details>
+            <details className="mt-3">
+              <summary className="cursor-pointer font-semibold">
+                Scoring
+              </summary>
+              <p className="mt-2 text-zinc-700">{day.scoreExplanation}</p>
+            </details>
+          </div>
+        </details>
+      </div>
+
+      {day.image && (
+        <figure className="mx-auto w-full max-w-sm">
+          <img
+            src={day.image}
+            alt={`${day.character} — ${day.title}`}
+            className="w-full mix-blend-multiply"
+          />
+        </figure>
       )}
 
-      <header>
-        <p className="text-sm font-semibold uppercase tracking-wide text-zinc-500">
-          {eyebrow ?? `Day ${day.day}`} · {day.date} ·{" "}
-          {formatDuration(day.durationSeconds)} · {day.character}
-        </p>
-        <h1 className="mt-1 text-3xl font-extrabold tracking-tight">
-          {day.title}
-        </h1>
-        <p className="mt-2 text-lg text-zinc-700">{day.description}</p>
-        <p className="mt-2 text-sm text-zinc-600">{day.scoreExplanation}</p>
-      </header>
+      <p className="mx-auto max-w-md font-hand text-3xl text-zinc-800">
+        {day.teaser}
+      </p>
 
-      <DaySession key={day.day} day={day} />
+      {day.showLists && (
+        <div className="mx-auto grid max-w-md grid-cols-2 gap-4 text-left text-sm">
+          <div>
+            <p className="font-hand text-2xl font-bold text-zinc-700">
+              Naughty List
+            </p>
+            <ul className="mt-1 space-y-0.5 text-zinc-600">
+              {NAUGHTY_LIST.map((name) => (
+                <li key={name}>{name}</li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <p className="font-hand text-2xl font-bold text-zinc-700">
+              Nice List
+            </p>
+            <ul className="mt-1 space-y-0.5 text-zinc-600">
+              {NICE_LIST.map((name) => (
+                <li key={name}>{name}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
 
-      <details className="rounded-xl border border-zinc-200 bg-white p-4">
-        <summary className="cursor-pointer font-semibold">
-          The character&apos;s system prompt (shown for transparency)
-        </summary>
-        <pre className="mt-3 whitespace-pre-wrap text-sm text-zinc-700">
-          {shownPrompt}
-        </pre>
-        <p className="mt-2 text-xs text-zinc-500">
-          Voice: {day.voice} · Model: gemini-live-duplex-1 · The server also
-          appends a short greet-first instruction at session creation.
-        </p>
-      </details>
+      <div className="text-left">
+        <DaySession key={day.day} day={day} />
+      </div>
     </div>
   );
 }

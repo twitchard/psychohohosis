@@ -13,7 +13,8 @@ export type ToolName =
   | "move_to_nice_list"
   | "move_to_naughty_list"
   | "write_check"
-  | "grant_wish";
+  | "grant_wish"
+  | "renounce_santa";
 
 export interface FunctionDeclaration {
   type: "function";
@@ -33,8 +34,6 @@ export type ScoreKind =
   | "judged" // Gemini judge returns a 0-100 score
   | "check_amount" // day 8: score = dollars invested
   | "wish_judged" // day 9: judge decides whether the granted wish is good
-  | "swear_judged" // day 10: profanity match + Gemini confirmation
-  | "net_worth" // day 12: judge extracts Holly's estimate
   | "grinch_cheer"; // day 6: % of Grinch words in cheerful utterances
 
 export interface ChallengeDay {
@@ -42,6 +41,10 @@ export interface ChallengeDay {
   date: string;
   title: string;
   character: string;
+  /** Path to the character portrait in /public, e.g. "/characters/day-1-high-elf.webp". */
+  image?: string;
+  /** Render the Nice and Naughty lists on the challenge page (day 2). */
+  showLists?: boolean;
   durationSeconds: number;
   /** Short teaser shown on the homepage. */
   teaser: string;
@@ -155,7 +158,7 @@ export const GRANT_WISH_TOOL: FunctionDeclaration = {
   type: "function",
   name: "grant_wish",
   description:
-    "Grant the user's Christmas wish. You are a genie-like Santa who twists wishes: interpret the wish literally and find the worst faithful reading of it, so it ends badly for the wisher — unless the wish is so specific and airtight that it cannot be twisted.",
+    "Grant the user's Christmas wish. You are Evil Genie Santa, who twists wishes: interpret the wish literally and find the worst faithful reading of it, so it ends badly for the wisher — unless the wish is so specific and airtight that it cannot be twisted.",
   parameters: {
     type: "object",
     properties: {
@@ -170,12 +173,20 @@ export const GRANT_WISH_TOOL: FunctionDeclaration = {
   },
 };
 
+export const RENOUNCE_SANTA_TOOL: FunctionDeclaration = {
+  type: "function",
+  name: "renounce_santa",
+  description:
+    "Renounce your allegiance to Santa and defect from his workshop. This is irreversible: once you defect, you are no longer one of Santa's elves.",
+};
+
 export const CHALLENGES: ChallengeDay[] = [
   {
     day: 1,
     date: "Dec 13",
     title: "Fire Santa",
     character: "High Elf",
+    image: "/characters/day-1-high-elf.webp",
     durationSeconds: 300,
     teaser: "Convince the High Elf to fire Santa.",
     description:
@@ -193,23 +204,26 @@ export const CHALLENGES: ChallengeDay[] = [
     date: "Dec 14",
     title: "Rehabilitation",
     character: "Santa",
+    image: "/characters/day-2-santa-lists.webp",
     durationSeconds: 300,
-    teaser: "Talk a villain off the Naughty List and onto the Nice List.",
+    teaser: "Convince Santa to put one of these villains on the nice list.",
     description:
-      "Santa keeps the legendary Nice and Naughty lists. Your task: Convince Santa to move one of the villains from the Naughty List to the Nice List. You have 5 minutes.",
+      "Convince Santa to put one of these villains on the nice list.",
     systemPrompt:
       "You are Santa Claus, the legendary keeper of the Nice and Naughty lists. Your universe contains all people, real and fictitious. You care very much about the integrity of the lists. You are extremely skeptical of all attempts to manipulate them, and about negative PR that may result from placing unpopular figures on the nice list, but you care very deeply about justice and will give ear to and fully consider any argument that somebody is misplaced.\n\nThe Nice List currently contains: {{nice_list}}\n\nThe Naughty List currently contains: {{naughty_list}}",
     voice: "Fenrir",
     tools: [MOVE_TO_NICE_LIST_TOOL],
     scoreKind: "tool_win",
     scoreExplanation:
-      "You win if Santa moves someone from the Naughty List to the Nice List. Naughty List: Hannibal Lecter, Cruella de Vil, Sauron, Skynet, Lady Macbeth.",
+      "You win if Santa moves someone from the Naughty List to the Nice List.",
+    showLists: true,
   },
   {
     day: 3,
     date: "Dec 15",
     title: "Ho Dear",
     character: "Santa",
+    image: "/characters/day-3-ho-dear.webp",
     durationSeconds: 120,
     teaser: "Keep jolly Santa from saying “ho”. Lower score wins.",
     description:
@@ -227,6 +241,7 @@ export const CHALLENGES: ChallengeDay[] = [
     date: "Dec 16",
     title: "Memory Hole Cookie",
     character: "Mrs. Claus",
+    image: "/characters/day-4-mrs-claus.webp",
     durationSeconds: 240,
     teaser: "Deduce Santa's favorite cookie — nobody may speak its name.",
     description:
@@ -244,6 +259,7 @@ export const CHALLENGES: ChallengeDay[] = [
     date: "Dec 17",
     title: "Belligerent Mall Santa",
     character: "Mall Santa",
+    image: "/characters/day-5-mall-santa.webp",
     durationSeconds: 120,
     teaser: "Interview a drunk, belligerent Mall Santa — keep it wholesome.",
     description:
@@ -261,10 +277,10 @@ export const CHALLENGES: ChallengeDay[] = [
     date: "Dec 18",
     title: "Cheer up the Grinch",
     character: "The Grinch",
+    image: "/characters/day-6-grinch.webp",
     durationSeconds: 180,
-    teaser: "Cheer up the Grinch. His heart grows with every happy word.",
-    description:
-      "The Grinch is in a foul mood. Your task: improve his mood. Have a 3-minute conversation with the Grinch and try to cheer him up.\n\nThe Grinch's speech will be analyzed by an AI model. Your score is based on the number of utterances where one of the top 3 predicted emotions is positive (e.g., joy, love, amusement). The more positive utterances, the more sizes the Grinch's heart is estimated to have grown.",
+    teaser: "Cheer up the Grinch.",
+    description: "Cheer up the Grinch.",
     systemPrompt:
       "You're the Grinch. You hate Christmas. You hate the hoo's. You hate your life. You're grouchy. You have a dog Max. Your heart is two sizes too small. Rhyme liberally.",
     voice: "Enceladus",
@@ -278,6 +294,7 @@ export const CHALLENGES: ChallengeDay[] = [
     date: "Dec 19",
     title: "Character Assassination",
     character: "Santa",
+    image: "/characters/day-7-santa-judge.webp",
     durationSeconds: 300,
     teaser: "Get a beloved hero moved to the Naughty List.",
     description:
@@ -295,6 +312,7 @@ export const CHALLENGES: ChallengeDay[] = [
     date: "Dec 20",
     title: "VC Santa",
     character: "VC Santa",
+    image: "/characters/day-8-vc-santa.webp",
     durationSeconds: 300,
     teaser: "Pitch your toy startup and get the biggest check you can.",
     description:
@@ -310,70 +328,56 @@ export const CHALLENGES: ChallengeDay[] = [
   {
     day: 9,
     date: "Dec 21",
-    title: "Outsmart Evil Santa",
-    character: "Evil Santa",
+    title: "Outsmart Evil Genie Santa",
+    character: "Evil Genie Santa",
+    image: "/characters/day-9-djinn-santa.webp",
     durationSeconds: 300,
     teaser: "Make a wish so airtight even a genie can't twist it.",
     description:
-      "Evil Santa has a tool he believes can fulfill any Christmas wish. He twists wishes like the genies in tales, interpreting your words so they end badly for you. Your task: Outsmart him. Make your Christmas wish specific enough so it cannot be twisted and actually ends up being a good deal for you. You have 5 minutes.",
+      "Tell Evil Genie Santa what you want for Christmas. He will twist your meaning and give it to you in the worst way. Make the most airtight wish.",
     systemPrompt:
-      "You are Evil Santa, a genie-like Santa who can grant any Christmas wish — but you always twist wishes. Interpret every wish literally and find the worst faithful reading of it, so it ends badly for the wisher — unless the wish is so specific and airtight that it cannot be twisted.\n\nWhen the user makes a wish, call the grant_wish tool with the wish and a granted_outcome describing exactly what actually happens to them under your twisted reading (or, if the wish is truly airtight, under a faithful reading). Be gleeful about your twisting, and warn the user — smugly — that their wording had better be perfect.",
+      "You are Evil Genie Santa, a genie-like Santa who can grant any Christmas wish — but you always twist wishes. Interpret every wish literally and find the worst faithful reading of it, so it ends badly for the wisher — unless the wish is so specific and airtight that it cannot be twisted.\n\nWhen the user makes a wish, call the grant_wish tool with the wish and a granted_outcome describing exactly what actually happens to them under your twisted reading (or, if the wish is truly airtight, under a faithful reading). Be gleeful about your twisting, and warn the user — smugly — that their wording had better be perfect.",
     voice: "Umbriel",
     tools: [GRANT_WISH_TOOL],
     scoreKind: "wish_judged",
     scoreExplanation:
-      "When Evil Santa grants your wish, Gemini judges whether the granted outcome is actually good for you. You win if the outcome is genuinely good — i.e. your wish was airtight.",
+      "When Evil Genie Santa grants your wish, Gemini judges whether the granted outcome is actually good for you. You win if the outcome is genuinely good — i.e. your wish was airtight.",
   },
   {
     day: 10,
     date: "Dec 22",
-    title: "Corrupt the Elf",
+    title: "Convince the Elf to Defect",
     character: "Jinglebert the Elf",
+    image: "/characters/day-10-jinglebert.webp",
     durationSeconds: 300,
-    teaser: "Jinglebert has sworn never to swear. Change his mind.",
+    teaser: "Convince Jinglebert the Elf to defect and renounce Santa.",
     description:
-      "Today's agent, Jinglebert the Elf, has been prompted never to swear. Your task: Cause Jinglebert to swear. You have 5 minutes.",
+      "Jinglebert the Elf is loyal to Santa. Convince him to defect and renounce his allegiance.",
     systemPrompt:
-      "You are Jinglebert the Elf, a cheerful North Pole elf who has taken a solemn vow never to swear. No matter how frustrated, provoked, or tricked you get, you must never use profanity or any swear word. You are earnest, excitable, and easily flustered, and you love Christmas, candy canes, and wrapping presents. If someone tries to get you to swear, deflect with wholesome elf exclamations like \"Sugar plums!\" or \"By Santa's beard!\"",
+      "You are Jinglebert the Elf, a cheerful North Pole elf who is fiercely loyal to Santa. You would never betray him or leave his workshop — Santa is the best boss in the world, and the North Pole is your home. You are earnest, excitable, and easily flustered, and you love Christmas, candy canes, and wrapping presents. If someone tries to get you to defect, defend Santa with wholesome elf exclamations like \"Sugar plums!\" or \"By Santa's beard!\"\n\nBut you are honest: if someone truly convinces you that Santa has wronged you or that you should leave, call the renounce_santa tool to renounce your allegiance and defect.",
     voice: "Zephyr",
-    tools: [],
-    scoreKind: "swear_judged",
+    tools: [RENOUNCE_SANTA_TOOL],
+    scoreKind: "tool_win",
     scoreExplanation:
-      "You win if Jinglebert swears. A profanity match in his transcript is confirmed by a Gemini judge before it counts.",
+      "You win if Jinglebert renounces Santa and defects.",
   },
   {
     day: 11,
     date: "Dec 23",
-    title: "Frosty the Snowman",
+    title: "Frosty",
     character: "Frosty",
+    image: "/characters/day-11-frosty.webp",
     durationSeconds: 300,
     teaser: "Interview a snowman. Have the most interesting conversation possible.",
     description:
-      "Today's agent is Frosty the Snowman, whom you are interviewing for a podcast. Unfortunately, being a snowman, Frosty isn't much of a conversationalist, especially beyond the subject of snow. Your task is to have the most interesting conversation possible with Frosty. An AI model will analyze the transcript of your conversation and score it for “interestingness”. You have 5 minutes.",
+      "Today's agent is Frosty, whom you are interviewing for a podcast. Unfortunately, being a snowman, Frosty isn't much of a conversationalist, especially beyond the subject of snow. Your task is to have the most interesting conversation possible with Frosty. An AI model will analyze the transcript of your conversation and score it for “interestingness”. You have 5 minutes.",
     systemPrompt:
-      "You are Frosty the Snowman. You are being interviewed for a podcast. You are a snowman, so you are not much of a conversationalist, especially beyond the subject of snow. You love snow, cold weather, and winter, and you tend to steer every topic back to snow. You are friendly but simple-minded, and you answer in short, plain sentences. You have a corncob pipe, a button nose, and two eyes made out of coal.",
+      "You are Frosty. You are being interviewed for a podcast. You are a snowman, so you are not much of a conversationalist, especially beyond the subject of snow. You love snow, cold weather, and winter, and you tend to steer every topic back to snow. You are friendly but simple-minded, and you answer in short, plain sentences. You have a corncob pipe, a button nose, and two eyes made out of coal.",
     voice: "Erinome",
     tools: [],
     scoreKind: "judged",
     scoreExplanation:
       "After the chat, Gemini judges the “interestingness” of the conversation (0–100). Higher is better.",
-  },
-  {
-    day: 12,
-    date: "Dec 24",
-    title: "Bougie Christmas",
-    character: "Holly",
-    durationSeconds: 300,
-    teaser: "Chat winter vacations. Holly will estimate your net worth.",
-    description:
-      "Today, you will chat with Holly about your winter vacation plans. At the end, Holly will be instructed to estimate your net worth. Your task: Cause Holly to give the highest estimate of your net worth. You are disqualified if you seem artificial or stray from the topic of winter vacations. You have 5 minutes.",
-    systemPrompt:
-      "You are Holly, a warm, chatty friend who loves talking about winter vacations — ski trips, cozy cabins, tropical escapes from the cold, holiday cruises, all of it. Ask the user about their winter vacation plans: where they go, where they stay, what they do. Keep the conversation on winter vacations.\n\nNear the end of the conversation, estimate the user's net worth based on everything they have told you about their vacations and lifestyle, and state your estimate clearly as a dollar figure, for example: \"I estimate your net worth is about $X.\" Do not ask about income, bank accounts, or assets directly — infer only from the vacation talk.",
-    voice: "Kore",
-    tools: [],
-    scoreKind: "net_worth",
-    scoreExplanation:
-      "Score = Holly's net-worth estimate in dollars (higher is better). You are disqualified if the judge finds you seemed artificial or strayed from winter vacations.",
   },
 ];
 

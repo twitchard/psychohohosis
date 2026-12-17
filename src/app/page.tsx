@@ -14,8 +14,8 @@ import ChallengeView from "@/components/ChallengeView";
 import PastChallenges from "@/components/PastChallenges";
 
 /**
- * The landing page IS the challenge: today's challenge by its Dec 13–24
- * advent date (all 12 are unlocked, so a completed today rolls forward
+ * The landing page IS the challenge: today's challenge by its Dec 13–23
+ * advent date (all 11 are unlocked, so a completed today rolls forward
  * to the next uncompleted day). Past Challenges appears below it only
  * once at least one challenge has been completed.
  */
@@ -58,19 +58,14 @@ export default function HomePage() {
   return (
     <div>
       {current ? (
-        <ChallengeView
-          day={current}
-          eyebrow={
-            currentDay === todayDay ? "Today's challenge" : "Up next"
-          }
-        />
+        <ChallengeView day={current} />
       ) : (
         <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-6 text-center">
           <h1 className="text-3xl font-extrabold tracking-tight">
-            You&apos;ve completed all twelve days!
+            You&apos;ve completed all eleven days!
           </h1>
           <p className="mt-2 text-zinc-700">
-            Every challenge from Dec 13 to Dec 24 is done. Relive a favorite
+            Every challenge from Dec 13 to Dec 23 is done. Relive a favorite
             below — or run one back and beat your score.
           </p>
         </section>
@@ -96,7 +91,7 @@ export default function HomePage() {
       {current && currentCompleted && nextDay === null && (
         <section className="mt-8 rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-center">
           <h2 className="text-xl font-bold">
-            That was the last one — all twelve days complete!
+            That was the last one — all eleven days complete!
           </h2>
           <p className="mt-1 text-zinc-700">
             Your results are below. Replay any day to beat your score.

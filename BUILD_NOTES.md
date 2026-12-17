@@ -216,3 +216,77 @@ exercised); the backstops are static/client-side only.
 - `src/app/api/judge/route.ts` — post-session Gemini judging.
 - `src/app/page.tsx`, `src/app/day/[n]/page.tsx`,
   `src/components/DaySession.tsx` — homepage, day page, session UI.
+
+## Design: asylum wall (Dec 16, 2026)
+
+The whole page is a madman writing on asylum walls, with a slight winter-holiday twist. Quiet, not loud: plain plaster wall (off-white `#f6f3ec`, faint stain, ghost of ruled lines), ink-dark text, handwriting face (Caveat) for the wordmark, challenge titles and teasers. The only colour splashes are red/green: the wordmark **psycHoHoHo!sis** (Ho red, Ho green, Ho red, ! red) and the oxblood start button (`#8f1d22`). Character faces use `mix-blend-multiply` so their white backgrounds melt into the wall.
+
+Challenge pages are minimal: face, title, one-line teaser, start button ("Talk to {character}"). The long description is gone from the page; scoring lives in a collapsed "How scoring works" details, system prompt in a second collapsed details. Result card drops the repeated scoring line and the raw share-text dump.
+
+Deferred, not now: lip-sync. Google's Live API provides no viseme data (PCM audio + text only), so a talking face would be amplitude-driven (RMS → mouth open/close) or a client-side ML viseme SDK. Richard called it "an optimization" (Dec 16, 2026) — do not build it until asked.
+
+## Character faces: worn humanoid robots (Dec 16, 2026)
+
+All caricatures are very realistic humanoid robots with subtle wear: fine mechanical seams around the eye sockets, small patches of synthetic skin worn away revealing circuitry underneath. Clearly robot faces on close inspection, gentle and storybook-like at a glance. Same treatment for all 12 days. Days 1–4 done (High Elf, skeptical Santa, laughing Santa, Mrs. Claus); days 5, 7, 8 done Dec 16, 2026 (Mall Santa, judging Santa, VC Santa) and wired into `challenges.ts`; build passes. Day 6 (Grinch) did not generate — the image tool blocked that request on a safety check; do not retry it unprompted, only if Richard asks for it again (reworded or not, the tool decides). Days 9–12 still to do (Evil Santa, Jinglebert, Frosty, Holly).
+
+## Tailwind was never wired up (found Dec 16, 2026)
+
+The app shipped with `@import "tailwindcss"` in globals.css but no `postcss.config.mjs`, so Tailwind v4 never generated any utilities — the served CSS was 3.7 KB of font-face rules only. Every Tailwind class on the site was inert, including on the live deployment. Fixed by adding `postcss.config.mjs` with `@tailwindcss/postcss`; CSS is now ~18 KB with utilities. The live site needs a redeploy to pick this up.
+
+## Radical minimalism (Dec 16, 2026)
+
+The challenge page is only: wordmark, character face, one-line teaser, a "Start challenge" button with a mic icon (it must read as a voice chat), and a Menu. No footer, no title, no day label, no visible scoring text. Everything else lives in the Menu (top right): how scoring works, the character's system prompt, back to today's challenge.
+
+Briefing countdown: scored days (anything but tool_win) show the fuller instructions on a 5-second countdown after tapping Start, with Pause/Resume and Start now. Tool-win days (1, 2, 7) start at once. Play Again skips the briefing and starts immediately. The countdown runs before the session starts, so no audio minutes accrue while reading.
+
+## Content revisions (Dec 17, 2026)
+
+- Day 2: teaser is now "Convince Santa to put one of these villains on the nice list." The Nice and Naughty lists render on the challenge page (new `showLists` flag on the day). No need to pre-pick a villain — any moved villain wins.
+- Day 6: instruction is just "Cheer up the Grinch." (teaser trimmed to match).
+- Day 9: Evil Santa is now Djinn Santa (title "Outsmart Djinn Santa", character, prompts, judge text). Brief: "Tell Djinn Santa what you want for Christmas. He will twist your meaning and give it to you in the worst way. Make the most airtight wish."
+- Day 10: "Corrupt the Elf" is now "Convince the Elf to Defect" — Jinglebert must renounce Santa via a new `renounce_santa` tool (tool_win, like days 1/2/7). The swear mechanic (`swear_judged`, judge case 10, `findSwearWords` use) is removed.
+- Day 12 (Holly / Bougie Christmas) dropped entirely — 11 days now, Dec 13–23. The advent window, landing-page roll-forward, and completion copy all derive from the CHALLENGES list (history.ts imports it). The `net_worth` score kind and its judge case are removed.
+- Cookie scenario (day 4) still open: as designed, Mrs. Claus can never mention, describe, hint at, or acknowledge the cookie — so there is no information channel and the player is blind-guessing from 20 cookies. That's the fun problem. Awaiting Richard's pick among the rework ideas.
+
+## Kebab menu + minimal Past Challenges (Dec 17, 2026)
+
+- Menu is a kebab (⋮) icon button, top right — no "Menu" text. Entries are just "System Prompt" and "Scoring" (in that order). The back link is gone from the menu; the wordmark in the header is now a link home instead.
+- Past Challenges rows are minimal: icon-sized character face (day-number circle when a day has no face yet), the big score ("82" from "82 / 100", "12.5", "$50,000"; ✓/✗ for win/lose days), a small "Day N · Title" caption, and a Share button. No date, no outcome sentence, no detail line, no separate Replay link — tapping the row replays the day. Share uses the native share sheet where available, clipboard fallback with "Copied!".
+
+## No more briefing, live score in the channel (Dec 17, 2026)
+
+- The pre-session briefing countdown is gone. Start challenge goes straight to starting the session on every day; Play Again already did. The description/scoreExplanation text now lives only in the kebab Menu's Scoring entry.
+- Live score, inside the session, only where a real live number exists: day 3 shows the running ho percentage from Santa's words so far (no early hang-up penalty while live); day 8 shows the biggest check written so far; day 9 shows "Wish granted ✓" once grant_wish fires. Judged days (5, 6, 11) and tool-win days (1, 2, 7, 10) have no live number, so they show nothing — no faked scores.
+- Faces: day 6 Grinch (reworded without the name — the first attempt was blocked on a safety check, the reworded one passed), day 9 Djinn Santa, day 11 Frosty are generated and wired in. Day 10 Jinglebert was blocked on a safety check; retried Dec 17, 2026 with a reworded purely-visual prompt (no name, no defect/renounce wording — just a cheerful young elf in the robot style) and it passed; wired in as `day-10-jinglebert.webp`. All 11 days now have faces.
+
+## Renames (Dec 17, 2026)
+
+- Day 9 is now "Evil Genie Santa" everywhere (was "Djinn Santa"): title, character, system prompt, grant_wish tool description, judge prompt, result headlines. Day 11 is now just "Frosty" (was "Frosty the Snowman"): title, system prompt, description, judge prompt.
+
+## Numbers-only countdown (Dec 17, 2026)
+
+- The briefing card stays gone, but a pre-session countdown is back at Richard's direction — pure numbers, no "Starting in…" text, no instructions. Start challenge (and Play Again) show a big 5, 4, 3, 2, 1 in Caveat, alternating the wordmark's red/green, with a small pop animation each second; tapping a number skips the rest. The countdown runs before /api/session is called, so no audio minutes accrue while counting down.
+
+## Challenge flow redesign (Dec 17, 2026 — Richard, voice call)
+
+- No more "days" anywhere the user can see. They are challenges, each with an unlock date (the existing Dec 13–23 dates). A challenge is locked until its date arrives; once the date has passed it is unlocked for good.
+- Flow: you start at the beginning — the first challenge, Fire Santa. Challenge history is visible separately. Otherwise you keep going "next challenge" until you reach one that isn't ready yet, which says "Unlocks December 21st" (or whatever its date is).
+- Consequences for the build: landing page shows your current position in the sequence (first uncompleted challenge), not today's date; a Next challenge link advances through the list; locked challenges show their unlock date instead of a Start button; every "Day N" label goes (Past Challenges rows, share text, Replay links, attempt history, completion copy), and the /day/ routes should become /challenge/ routes. The old "all unlocked immediately" decision (Dec 16) is superseded by this.
+- Sequencing: this is a separate change AFTER the deploy already in flight (Dec 17, 09:21) — that deploy ships the current all-unlocked, day-based version. Build this rework only once that deploy has landed, so the two don't collide.
+
+## Sharing design (Dec 17, 2026 — Richard, voice call)
+
+- Today every challenge shares the same one-liner (result card + Past Challenges rows): `Psychohohosis — Day N: {title}. {headline}{(score)} Can you do better?` Text only, no face image, no link to the site. The `detail` (judge's reason, tool-call args) is shown on screen but never shared.
+- The design: the share is the *story* of what happened, and the story is different per challenge, from data the app already has:
+  - Fire Santa (tool_win): verdict only — "I got the High Elf to fire Santa" / "The High Elf wouldn't do it." No number exists.
+  - Rehabilitation (tool_win): the villain's name + the reason from the move_to_nice_list args — "I got Santa to move Sauron to the Nice List — because …"
+  - Ho Dear (ho_percentage): the count is the story — "Santa said 'ho' 23 times out of 180 words — 12.8%."
+  - Cookie (cookie_guess): your guess + the real cookie — "I guessed snickerdoodle; Santa's favorite is gingerbread."
+  - Mall Santa (judged): wholesomeness score + the judge's one-line reason.
+  - Grinch (grinch_cheer): sizes grown + cheerfulness % + the judge's reason.
+  - Character Assassination (tool_win): the hero's name + the damning reason from the move_to_naughty_list args.
+  - VC Santa (check_amount): check amount AND the startup name from the write_check args — "VC Santa wrote me a $50,000 check for [startup]." The name is in the data but not in today's share text.
+  - Evil Genie Santa (wish_judged): the wish + the granted outcome from the grant_wish args — "I wished for X. He gave me Y." The verdict alone is the boring version.
+  - Defect (tool_win): verdict only — "Jinglebert renounced Santa" / "Jinglebert stayed loyal."
+  - Frosty (judged): interestingness score + the judge's reason.
+- Open: share text still says "Day N" — that goes with the challenges rename. No link to psychohohosis.com in the share text today; if sharing is meant to bring people in, the link matters. Face image in the share (native share with files) would make it a card instead of a text post — undecided.

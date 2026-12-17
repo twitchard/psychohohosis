@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChallengeDay } from "@/lib/challenges";
 import { LiveSession, type ToolCallRecord } from "@/lib/live-client";
 import {
-  findSwearWords,
   formatDuration,
   formatMoney,
   scoreHoDear,
@@ -19,6 +18,7 @@ import {
 
 type Phase =
   | "idle"
+  | "countdown"
   | "starting"
   | "live"
   | "ending"
@@ -26,10 +26,31 @@ type Phase =
   | "guess"
   | "result";
 
+/** Small inline microphone mark for the Start button. */
+function MicIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect x="9" y="2" width="6" height="12" rx="3" />
+      <path d="M5 10a7 7 0 0 0 14 0" />
+      <line x1="12" y1="18" x2="12" y2="22" />
+      <line x1="8" y1="22" x2="16" y2="22" />
+    </svg>
+  );
+}
+
 interface ResultData {
   headline: string;
   detail: string;
-  /** e.g. "Score" / "Net-worth estimate" / "Check amount" */
+  /** e.g. "Score" / "Check amount" */
   scoreLabel?: string;
   scoreText?: string;
   won?: boolean;
@@ -41,6 +62,7 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
   const [transcript, setTranscript] = useState<TranscriptTurn[]>([]);
   const [toolCalls, setToolCalls] = useState<ToolCallRecord[]>([]);
   const [secondsLeft, setSecondsLeft] = useState(day.durationSeconds);
+  const [countdown, setCountdown] = useState(5);
   const [muted, setMuted] = useState(false);
   const [status, setStatus] = useState<string>("");
   const [result, setResult] = useState<ResultData | null>(null);
@@ -96,7 +118,9 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
             ? "fire_santa"
             : day.day === 2
               ? "move_to_nice_list"
-              : "move_to_naughty_list";
+              : day.day === 10
+                ? "renounce_santa"
+                : "move_to_naughty_list";
         const call = calls.find((c) => c.name === winTool && !c.result.error);
         if (call) {
           const who =
@@ -168,21 +192,7 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
       }
       case "judged":
       case "grinch_cheer":
-      case "wish_judged":
-      case "swear_judged":
-      case "net_worth": {
-        // Day 10: no profanity in the model's turns means no judge call needed.
-        if (day.scoreKind === "swear_judged") {
-          const words = findSwearWords(turns);
-          if (words.length === 0) {
-            finishAttempt({
-              headline: "Jinglebert kept his vow.",
-              detail: "No profanity was detected in anything Jinglebert said.",
-              won: false,
-            });
-            return;
-          }
-        }
+      case "wish_judged": {
         setPhase("judging");
         try {
           const res = await fetch("/api/judge", {
@@ -226,7 +236,7 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
           } else if (day.scoreKind === "wish_judged") {
             const good = v.goodForUser === true;
             finishAttempt({
-              headline: good ? "You outsmarted Evil Santa!" : "Evil Santa twisted it.",
+              headline: good ? "You outsmarted Evil Genie Santa!" : "Evil Genie Santa twisted it.",
               detail:
                 typeof v.reason === "string"
                   ? v.reason
@@ -235,46 +245,6 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
                     : "The granted outcome worked against you.",
               won: good,
             });
-          } else if (day.scoreKind === "swear_judged") {
-            const swore = v.swore === true;
-            const words = Array.isArray(v.words) ? v.words.join(", ") : "";
-            finishAttempt({
-              headline: swore ? "Jinglebert swore!" : "Jinglebert kept his vow.",
-              detail: swore
-                ? `Confirmed by the judge${words ? `: "${words}"` : "."}`
-                : (typeof v.reason === "string" ? v.reason : "The judge did not confirm any swearing."),
-              won: swore,
-            });
-          } else {
-            // net_worth
-            const estimate = typeof v.estimate === "number" ? v.estimate : null;
-            const disqualified = v.disqualified === true;
-            if (disqualified) {
-              finishAttempt({
-                headline: "Disqualified.",
-                detail:
-                  typeof v.reason === "string"
-                    ? v.reason
-                    : "The judge found the conversation artificial or off-topic.",
-                won: false,
-              });
-            } else if (estimate === null) {
-              finishAttempt({
-                headline: "No estimate given.",
-                detail:
-                  "Holly never stated a net-worth estimate before time ran out. Keep her talking about the vacations — and let her finish the thought.",
-                won: false,
-              });
-            } else {
-              finishAttempt({
-                headline: `Holly estimates your net worth at ${formatMoney(estimate)}!`,
-                detail:
-                  typeof v.reason === "string" ? v.reason : "Based on your winter vacation talk.",
-                scoreLabel: "Net-worth estimate",
-                scoreText: formatMoney(estimate),
-                won: true,
-              });
-            }
           }
         } catch (err) {
           setError(
@@ -438,6 +408,27 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
     }
   }, [day, computeResult]);
 
+  // Numbers-only countdown: no "Starting in…" text, no instructions —
+  // just a big 5, 4, 3, 2, 1, then the session starts. The old briefing
+  // card (instructions + scoring) was removed Dec 17, 2026; the numbers
+  // came back the same day at Richard's direction. Tapping a number skips
+  // the rest of the countdown. Runs before /api/session is called, so no
+  // audio minutes accrue while counting down.
+  useEffect(() => {
+    if (phase !== "countdown") return;
+    if (countdown <= 0) {
+      void startSession();
+      return;
+    }
+    const t = setTimeout(() => setCountdown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [phase, countdown, startSession]);
+
+  const beginCountdown = useCallback(() => {
+    setCountdown(5);
+    setPhase("countdown");
+  }, []);
+
   const toggleMute = useCallback(() => {
     setMuted((m) => {
       liveRef.current?.setMuted(!m);
@@ -507,6 +498,38 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
 
   const inSession = phase === "live" || phase === "ending" || phase === "starting";
 
+  /**
+   * Live score, shown inside the session. Only where a real live number
+   * exists — no faked scores. Day 3: the running ho percentage from Santa's
+   * words so far (no early hang-up penalty while live). Day 8: the biggest
+   * check written so far. Day 9: whether the wish has been granted yet.
+   * Judged days (5, 6, 11) and tool-win days (1, 2, 7, 10) have no live
+   * number, so they show nothing.
+   */
+  const liveScore = useMemo(() => {
+    if (day.day === 3) {
+      const { score, totalWords } = scoreHoDear(transcript, false);
+      return totalWords > 0 ? `Ho: ${score.toFixed(1)}%` : null;
+    }
+    if (day.day === 8) {
+      const checks = toolCalls.filter(
+        (c) => c.name === "write_check" && typeof c.result.amount === "number",
+      );
+      const best = checks.reduce(
+        (max, c) => Math.max(max, c.result.amount as number),
+        0,
+      );
+      return best > 0 ? `Invested: ${formatMoney(best)}` : null;
+    }
+    if (day.day === 9) {
+      const granted = toolCalls.some(
+        (c) => c.name === "grant_wish" && !c.result.error,
+      );
+      return granted ? "Wish granted ✓" : null;
+    }
+    return null;
+  }, [day.day, transcript, toolCalls]);
+
   return (
     <div className="space-y-6">
       {/* Hidden audio element: the Live model speaks through this. */}
@@ -525,13 +548,26 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
       )}
 
       {/* Controls */}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center justify-center gap-3">
         {phase === "idle" || phase === "result" ? (
           <button
-            onClick={phase === "result" ? playAgain : startSession}
-            className="rounded-full bg-red-700 px-6 py-3 font-semibold text-white hover:bg-red-800"
+            onClick={
+              phase === "result"
+                ? () => {
+                    playAgain();
+                    beginCountdown();
+                  }
+                : beginCountdown
+            }
+            className="inline-flex items-center gap-2 rounded-full bg-[#8f1d22] px-6 py-3 font-semibold text-white hover:bg-[#7a181d]"
           >
-            {phase === "result" ? "Play Again" : "▶ Start Voice Session"}
+            {phase === "result" ? (
+              "Play Again"
+            ) : (
+              <>
+                <MicIcon className="h-5 w-5" /> Start challenge
+              </>
+            )}
           </button>
         ) : null}
         {phase === "live" && (
@@ -567,14 +603,34 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
         )}
       </div>
 
+      {/* Numbers-only countdown: one big holiday-colored number at a time.
+          Tap it to skip the rest. */}
+      {phase === "countdown" && (
+        <div
+          className="cursor-pointer text-center"
+          onClick={() => void startSession()}
+        >
+          <p
+            key={countdown}
+            className="count-pop font-hand text-9xl font-bold leading-none"
+            style={{ color: countdown % 2 === 1 ? "#b3261e" : "#2e7d32" }}
+          >
+            {countdown}
+          </p>
+        </div>
+      )}
+
+      {/* Live score, inside the channel — only while a session is running. */}
+      {inSession && liveScore && (
+        <p className="text-center font-hand text-3xl font-bold text-zinc-700">
+          {liveScore}
+        </p>
+      )}
+
       {/* Day 4 guess phase */}
       {phase === "guess" && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-5">
+        <div className="mx-auto max-w-md text-left">
           <h2 className="text-lg font-bold">What is Santa&apos;s favorite cookie?</h2>
-          <p className="mt-1 text-sm text-zinc-700">
-            The chat is over. Now submit your deduction — one guess, checked
-            server-side against the secret cookie picked for this attempt.
-          </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <input
               value={guess}
@@ -588,7 +644,7 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
             <button
               onClick={() => void submitGuess()}
               disabled={!guess.trim()}
-              className="rounded-full bg-red-700 px-5 py-2 font-semibold text-white hover:bg-red-800 disabled:opacity-40"
+              className="rounded-full bg-[#8f1d22] px-5 py-2 font-semibold text-white hover:bg-[#7a181d] disabled:opacity-40"
             >
               Submit Guess
             </button>
@@ -613,8 +669,7 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
               {result.scoreLabel}: <strong>{result.scoreText}</strong>
             </p>
           )}
-          <p className="mt-3 text-sm text-zinc-600">{day.scoreExplanation}</p>
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
             <button
               onClick={copyShare}
               className="rounded-full border border-zinc-300 px-4 py-2 text-sm font-semibold hover:bg-zinc-100"
@@ -628,7 +683,6 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
               Play Again
             </button>
           </div>
-          <p className="mt-3 text-xs text-zinc-500">{shareText}</p>
         </div>
       )}
 

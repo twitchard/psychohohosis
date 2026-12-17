@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { getChallenge } from "@/lib/challenges";
 import type { AttemptSummary } from "@/lib/history";
 
-/** Completed challenges and their results. Renders nothing until at
- *  least one attempt exists — history is what makes this section appear. */
+/** Completed challenges, minimal: face, big number, share. Renders nothing
+ *  until at least one attempt exists — history is what makes this section
+ *  appear. Tapping a row replays that day. */
 export default function PastChallenges({
   attempts,
 }: {
@@ -17,45 +19,93 @@ export default function PastChallenges({
   return (
     <section className="mt-12">
       <h2 className="text-2xl font-bold">Past challenges</h2>
-      <p className="mt-1 text-sm text-zinc-500">
-        Your completed challenges and results — stored in this browser only.
-      </p>
       <ol className="mt-4 space-y-3">
-        {attempts.map((a) => {
-          const day = getChallenge(a.day);
-          return (
-            <li
-              key={`${a.day}-${a.dateISO}`}
-              className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm"
-            >
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="font-bold">
-                  <span className="text-red-700">Day {a.day}</span> ·{" "}
-                  {a.title ?? day?.title ?? "Challenge"}
-                </h3>
-                <span className="text-xs text-zinc-500">
-                  {new Date(a.dateISO).toLocaleString()}
-                </span>
-              </div>
-              <p className="mt-1 text-zinc-700">{a.outcome}</p>
-              {a.detail && (
-                <p className="mt-1 text-sm text-zinc-600">{a.detail}</p>
-              )}
-              {a.scoreText && (
-                <p className="mt-1 text-sm">
-                  {a.scoreLabel ?? "Score"}: <strong>{a.scoreText}</strong>
-                </p>
-              )}
-              <Link
-                href={`/day/${a.day}`}
-                className="mt-2 inline-block text-sm font-semibold text-red-700 hover:underline"
-              >
-                Replay Day {a.day} →
-              </Link>
-            </li>
-          );
-        })}
+        {attempts.map((a) => (
+          <PastChallengeRow key={`${a.day}-${a.dateISO}`} attempt={a} />
+        ))}
       </ol>
     </section>
+  );
+}
+
+function PastChallengeRow({ attempt: a }: { attempt: AttemptSummary }) {
+  const day = getChallenge(a.day);
+  const [copied, setCopied] = useState(false);
+  const shareText = `Psychohohosis — Day ${a.day}: ${a.title ?? day?.title ?? "Challenge"}. ${a.outcome} Can you do better?`;
+
+  const share = async () => {
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ text: shareText });
+        return;
+      } catch (err) {
+        // Dismissing the share sheet is not a failure; anything else
+        // falls through to the clipboard.
+        if (err instanceof Error && err.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  // The big display: the score itself ("82" from "82 / 100", "12.5",
+  // "$50,000"). Win/lose days get a check or a cross instead.
+  const over100 = a.scoreText?.match(/^(\S+) \/ 100$/);
+  const big = a.scoreText ? (
+    over100 ? (
+      <>
+        <span className="font-hand text-5xl font-bold leading-none">
+          {over100[1]}
+        </span>
+        <span className="ml-1 text-lg text-zinc-500">/ 100</span>
+      </>
+    ) : (
+      <span className="font-hand text-5xl font-bold leading-none">
+        {a.scoreText}
+      </span>
+    )
+  ) : (
+    <span className="font-hand text-5xl font-bold leading-none">
+      {a.won ? "✓" : "✗"}
+    </span>
+  );
+
+  return (
+    <li className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-white p-3 shadow-sm">
+      <Link
+        href={`/day/${a.day}`}
+        className="flex min-w-0 flex-1 items-center gap-4"
+      >
+        {day?.image ? (
+          <img
+            src={day.image}
+            alt=""
+            className="h-14 w-14 shrink-0 rounded-full object-cover"
+          />
+        ) : (
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-zinc-100 font-hand text-2xl font-bold text-zinc-500">
+            {a.day}
+          </span>
+        )}
+        <span className="min-w-0">
+          <span className="block">{big}</span>
+          <span className="mt-1 block truncate text-sm text-zinc-500">
+            Day {a.day} · {a.title ?? day?.title ?? "Challenge"}
+          </span>
+        </span>
+      </Link>
+      <button
+        onClick={share}
+        aria-label={`Share Day ${a.day} result`}
+        className="shrink-0 rounded-full border border-zinc-300 px-3 py-1.5 text-sm font-semibold text-zinc-600 hover:bg-zinc-100"
+      >
+        {copied ? "Copied!" : "Share"}
+      </button>
+    </li>
   );
 }

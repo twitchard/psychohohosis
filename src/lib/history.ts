@@ -1,5 +1,7 @@
 // Attempt history, stored in localStorage only. No auth, no database.
 
+import { CHALLENGES } from "./challenges";
+
 export interface AttemptSummary {
   day: number;
   /** Challenge title at the time of the attempt (older records lack this). */
@@ -12,7 +14,7 @@ export interface AttemptSummary {
   won?: boolean;
   /** The result detail line shown on the results screen, if any. */
   detail?: string;
-  /** e.g. "Score" / "Net-worth estimate" / "Check amount" */
+  /** e.g. "Score" / "Check amount" */
   scoreLabel?: string;
   scoreText?: string;
 }
@@ -63,14 +65,14 @@ export function attemptsForDay(
   return attempts.filter((a) => a.day === day);
 }
 
-/** The advent window: day 1 = Dec 13, day 12 = Dec 24, 2026. Outside the
- *  window the day is clamped (before Dec 13 → 1, after Dec 24 → 12). */
+/** The advent window: day 1 = Dec 13, day 11 = Dec 23, 2026. Outside the
+ *  window the day is clamped (before Dec 13 → 1, after Dec 23 → 11). */
 export function todayAdventDay(now: Date = new Date()): number {
   const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const start = new Date(2026, 11, 13);
-  const end = new Date(2026, 11, 24);
+  const end = new Date(2026, 11, 23);
   if (d < start) return 1;
-  if (d > end) return 12;
+  if (d > end) return 11;
   return d.getDate() - 12;
 }
 
@@ -81,14 +83,16 @@ export function completedDaySet(attempts: AttemptSummary[]): Set<number> {
 
 /** The challenge the landing page should show: the first uncompleted day
  *  starting at `todayDay`, wrapping around to day 1 if needed. Returns
- *  null when all 12 days are complete. */
+ *  null when all days are complete. */
 export function pickCurrentDay(
   attempts: AttemptSummary[],
   todayDay: number,
 ): number | null {
   const done = completedDaySet(attempts);
-  for (let i = 0; i < 12; i++) {
-    const day = ((todayDay - 1 + i) % 12) + 1;
+  const days = CHALLENGES.map((c) => c.day).sort((a, b) => a - b);
+  const startIdx = Math.max(0, days.indexOf(todayDay));
+  for (let i = 0; i < days.length; i++) {
+    const day = days[(startIdx + i) % days.length];
     if (!done.has(day)) return day;
   }
   return null;

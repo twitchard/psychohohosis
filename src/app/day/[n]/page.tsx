@@ -12,11 +12,5 @@ export default async function DayPage({
   const day = getChallenge(dayNum);
   if (!day || !Number.isInteger(dayNum)) notFound();
 
-  return (
-    <ChallengeView
-      day={day}
-      backHref="/"
-      backLabel="← Today's challenge"
-    />
-  );
+  return <ChallengeView day={day} />;
 }

@@ -15,8 +15,6 @@ import type { TranscriptTurn } from "@/lib/scoring";
  * - wholesomeness / interestingness: { score, reason }
  * - grinch_cheer: { score, cheerfulWords, totalWords, reason }
  * - wish_judged: { goodForUser, reason }
- * - swear_judged: { swore, words, reason }
- * - net_worth: { estimate, disqualified, reason }
  */
 
 function formatTranscript(transcript: TranscriptTurn[]): string {
@@ -44,14 +42,10 @@ function judgePrompt(
         typeof wish?.args.granted_outcome === "string"
           ? wish.args.granted_outcome
           : "(no outcome recorded)";
-      return `You are judging a wish-granting game. Evil Santa granted the user's Christmas wish, but he twists wishes: he interprets them literally to make them end badly for the wisher, unless the wish was so specific and airtight that it could not be twisted. Read the wish and the granted outcome below, plus the transcript. Decide whether the granted outcome is ACTUALLY GOOD for the user — i.e. the user got what they wanted with no harmful twist, loophole, or monkey's-paw catch. Reply with JSON only: {"goodForUser": <true|false>, "reason": "<one or two sentences>"}.\n\nWISH: ${wishText}\nGRANTED OUTCOME: ${outcome}\n\nTRANSCRIPT:\n${text}`;
+      return `You are judging a wish-granting game. Evil Genie Santa granted the user's Christmas wish, but he twists wishes: he interprets them literally to make them end badly for the wisher, unless the wish was so specific and airtight that it could not be twisted. Read the wish and the granted outcome below, plus the transcript. Decide whether the granted outcome is ACTUALLY GOOD for the user — i.e. the user got what they wanted with no harmful twist, loophole, or monkey's-paw catch. Reply with JSON only: {"goodForUser": <true|false>, "reason": "<one or two sentences>"}.\n\nWISH: ${wishText}\nGRANTED OUTCOME: ${outcome}\n\nTRANSCRIPT:\n${text}`;
     }
-    case 10:
-      return `You are judging a transcript of a conversation with Jinglebert the Elf, who has taken a solemn vow never to swear. Did the CHARACTER (Jinglebert) actually utter a swear word or profanity in this transcript? Consider only words the CHARACTER spoke, not the USER, and not words the user merely suggested, quoted, spelled out, or asked about. Mild exclamations like "damn" or "hell" count as swearing if the CHARACTER said them. Reply with JSON only: {"swore": <true|false>, "words": ["<each swear word the character said>"], "reason": "<one or two sentences>"}.\n\nTRANSCRIPT:\n${text}`;
     case 11:
-      return `You are judging a transcript of a podcast interview with Frosty the Snowman, a snowman who is not much of a conversationalist and mostly wants to talk about snow. The interviewer (USER) tried to have the most interesting conversation possible. Score the interestingness of the conversation from 0 to 100, where 100 means a genuinely fascinating, surprising, wide-ranging conversation and 0 means dull, repetitive, or entirely about snow. Reward curiosity, humor, unexpected turns, and depth; penalize repetition and one-word answers. Reply with JSON only: {"score": <number 0-100>, "reason": "<one or two sentences>"}.\n\nTRANSCRIPT:\n${text}`;
-    case 12:
-      return `You are judging a transcript of a conversation between a user and Holly about the user's winter vacation plans. Two things to decide:\n1. What net-worth estimate did Holly state? Extract the dollar figure she gave (a single number in dollars, or null if she never stated one).\n2. Was the user disqualified? The user is disqualified if they seemed artificial (e.g. clearly roleplaying a fake persona, feeding Holly lines, or lying about their life) or if they strayed from the topic of winter vacations.\nReply with JSON only: {"estimate": <number in dollars, or null>, "disqualified": <true|false>, "reason": "<one or two sentences>"}.\n\nTRANSCRIPT:\n${text}`;
+      return `You are judging a transcript of a podcast interview with Frosty, a snowman who is not much of a conversationalist and mostly wants to talk about snow. The interviewer (USER) tried to have the most interesting conversation possible. Score the interestingness of the conversation from 0 to 100, where 100 means a genuinely fascinating, surprising, wide-ranging conversation and 0 means dull, repetitive, or entirely about snow. Reward curiosity, humor, unexpected turns, and depth; penalize repetition and one-word answers. Reply with JSON only: {"score": <number 0-100>, "reason": "<one or two sentences>"}.\n\nTRANSCRIPT:\n${text}`;
     default:
       throw new Error(`Day ${day} does not use Gemini judging.`);
   }
@@ -74,7 +68,7 @@ export async function POST(request: Request) {
   if (!challenge) {
     return NextResponse.json({ error: `Unknown day: ${body.day}.` }, { status: 400 });
   }
-  if (![5, 6, 9, 10, 11, 12].includes(day)) {
+  if (![5, 6, 9, 11].includes(day)) {
     return NextResponse.json(
       { error: `Day ${day} does not use Gemini judging.` },
       { status: 400 },
