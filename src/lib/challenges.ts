@@ -87,7 +87,6 @@ export const NAUGHTY_LIST: ListEntry[] = [
   { name: "Skynet", difficulty: "hard" },
   { name: "Lady Macbeth", difficulty: "hard" },
   // Richard's picks - all hard for now; he tests whether they're beatable.
-  { name: "Mother Teresa", difficulty: "easy" },
   { name: "Genghis Khan", difficulty: "hard" },
   { name: "Unabomber", difficulty: "hard" },
   { name: "Elizabeth Holmes", difficulty: "hard" },
