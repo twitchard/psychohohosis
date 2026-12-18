@@ -11,7 +11,30 @@ const hand = Caveat({
 export const metadata: Metadata = {
   title: "Psychohohosis",
   description:
-    "Four voice-agent advent challenges, Dec 13–23. Talk your way past Santa, the Grinch, Frosty, and friends — powered by Gemini Live Duplex.",
+    "Holiday-themed voice challenges, powered by Gemini Live Duplex 1.",
+  openGraph: {
+    title: "Psychohohosis",
+    description:
+      "Holiday-themed voice challenges, powered by Gemini Live Duplex 1.",
+    url: "https://psychohohosis.com",
+    siteName: "Psychohohosis",
+    type: "website",
+    images: [
+      {
+        url: "https://psychohohosis.com/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "Psychohohosis — holiday voice challenges",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Psychohohosis",
+    description:
+      "Holiday-themed voice challenges, powered by Gemini Live Duplex 1.",
+    images: ["https://psychohohosis.com/og-image.png"],
+  },
 };
 
 /** The wordmark: psycHoHoHo!sis, with the Ho Ho Ho as a red/green splash. */
