@@ -158,13 +158,20 @@ export function completedDaySet(attempts: AttemptSummary[]): Set<number> {
 }
 
 /** Visible challenges in sequence order — hidden (archived) challenges
- *  are excluded. The public flow (landing page, next-challenge
+ *  are excluded. Ordered by unlock date, not day number: the dates and
+ *  the day numbers agree except Fire Santa (day 7, Dec 24), which sits
+ *  last in the flow after Frosty (day 11, Dec 23) at Richard's direction
+ *  (Dec 18, 2026). The public flow (landing page, next-challenge
  *  navigation, completion copy) only ever sees these; the tester route
  *  and direct /challenge/[n] links use the full CHALLENGES list. */
 export function visibleChallengeOrder(): number[] {
   return CHALLENGES.filter((c) => !c.hidden)
     .map((c) => c.day)
-    .sort((a, b) => a - b);
+    .sort((a, b) => {
+      const da = unlockDateFor(a)?.getTime() ?? 0;
+      const db = unlockDateFor(b)?.getTime() ?? 0;
+      return da - db || a - b;
+    });
 }
 
 /** Challenges in sequence order (challenge 1 first). Hidden challenges
@@ -173,12 +180,18 @@ export function challengeOrder(): number[] {
   return visibleChallengeOrder();
 }
 
-/** The next visible challenge after `afterDay` in sequence order,
- *  skipping hidden ones. Works when `afterDay` itself is hidden (the
- *  archived challenge's own Next card points at the next visible one).
- *  Returns null when nothing visible follows. */
+/** The next visible challenge after `afterDay` in sequence order
+ *  (unlock date, same as visibleChallengeOrder), skipping hidden ones.
+ *  Works when `afterDay` itself is hidden (the archived challenge's own
+ *  Next card points at the next visible one). Returns null when nothing
+ *  visible follows. */
 export function nextVisibleDay(afterDay: number): number | null {
-  const all = CHALLENGES.map((c) => c.day).sort((a, b) => a - b);
+  const byDate = (a: number, b: number) => {
+    const da = unlockDateFor(a)?.getTime() ?? 0;
+    const db = unlockDateFor(b)?.getTime() ?? 0;
+    return da - db || a - b;
+  };
+  const all = CHALLENGES.map((c) => c.day).sort(byDate);
   const startIdx = all.indexOf(afterDay);
   for (let i = startIdx + 1; i < all.length; i++) {
     const c = CHALLENGES.find((x) => x.day === all[i]);
