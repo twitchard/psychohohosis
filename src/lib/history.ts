@@ -126,11 +126,16 @@ function startOfDay(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
-/** True once the challenge's unlock date has arrived (local calendar day). */
+/** True once the challenge's unlock date has arrived (local calendar day).
+ *  Dec 18, 2026: all challenges unlocked at Richard's direction — with
+ *  only four live challenges and seven days left to Christmas, the daily
+ *  gates would leave empty days (and Frosty alone was gated to Dec 23).
+ *  The dates stay in the data (unlockDateFor/unlockLabel) in case the
+ *  gates come back for a future advent; this just stops gating on them. */
 export function isUnlocked(day: number, now: Date = new Date()): boolean {
-  const unlock = unlockDateFor(day);
-  if (!unlock) return false;
-  return startOfDay(now) >= startOfDay(unlock);
+  void day;
+  void now;
+  return true;
 }
 
 function ordinal(n: number): string {
