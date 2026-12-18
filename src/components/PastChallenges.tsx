@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { getChallenge } from "@/lib/challenges";
 import type { AttemptSummary } from "@/lib/history";
+import { fallbackShareText } from "@/lib/share";
 
 /** Completed challenges, minimal: face, big number, share. Renders nothing
  *  until at least one attempt exists — history is what makes this section
@@ -31,7 +32,14 @@ export default function PastChallenges({
 function PastChallengeRow({ attempt: a }: { attempt: AttemptSummary }) {
   const day = getChallenge(a.day);
   const [copied, setCopied] = useState(false);
-  const shareText = `Psychohohosis — Day ${a.day}: ${a.title ?? day?.title ?? "Challenge"}. ${a.outcome} Can you do better?`;
+  // Attempts recorded after the share-story change carry their own
+  // story text; older ones fall back to a generic line (no "Day N").
+  const shareText =
+    a.shareText ??
+    fallbackShareText(
+      a.title ?? day?.title ?? "Challenge",
+      a.outcome,
+    );
 
   const share = async () => {
     if (typeof navigator.share === "function") {
@@ -78,7 +86,7 @@ function PastChallengeRow({ attempt: a }: { attempt: AttemptSummary }) {
   return (
     <li className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-white p-3 shadow-sm">
       <Link
-        href={`/day/${a.day}`}
+        href={`/challenge/${a.day}`}
         className="flex min-w-0 flex-1 items-center gap-4"
       >
         {day?.image ? (
@@ -95,13 +103,13 @@ function PastChallengeRow({ attempt: a }: { attempt: AttemptSummary }) {
         <span className="min-w-0">
           <span className="block">{big}</span>
           <span className="mt-1 block truncate text-sm text-zinc-500">
-            Day {a.day} · {a.title ?? day?.title ?? "Challenge"}
+            {a.title ?? day?.title ?? "Challenge"}
           </span>
         </span>
       </Link>
       <button
         onClick={share}
-        aria-label={`Share Day ${a.day} result`}
+        aria-label={`Share ${a.title ?? day?.title ?? "challenge"} result`}
         className="shrink-0 rounded-full border border-zinc-300 px-3 py-1.5 text-sm font-semibold text-zinc-600 hover:bg-zinc-100"
       >
         {copied ? "Copied!" : "Share"}

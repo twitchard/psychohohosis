@@ -17,6 +17,10 @@ export interface AttemptSummary {
   /** e.g. "Score" / "Check amount" */
   scoreLabel?: string;
   scoreText?: string;
+  /** The per-challenge share story text for this attempt, if one was built
+   *  (older records lack this — PastChallenges falls back to a generic
+   *  share line). */
+  shareText?: string;
 }
 
 const KEY = "twelve-days-of-ai:attempts";
@@ -65,15 +69,59 @@ export function attemptsForDay(
   return attempts.filter((a) => a.day === day);
 }
 
-/** The advent window: day 1 = Dec 13, day 11 = Dec 23, 2026. Outside the
- *  window the day is clamped (before Dec 13 → 1, after Dec 23 → 11). */
-export function todayAdventDay(now: Date = new Date()): number {
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const start = new Date(2026, 11, 13);
-  const end = new Date(2026, 11, 23);
-  if (d < start) return 1;
-  if (d > end) return 11;
-  return d.getDate() - 12;
+/** The advent window: challenge 1 unlocks Dec 13, challenge 11 unlocks
+ *  Dec 23, 2026. A challenge is locked until its unlock date arrives;
+ *  once the date has passed it stays unlocked for good. Dates are
+ *  compared by local calendar day, so the visitor's timezone decides. */
+const MONTHS: Record<string, number> = {
+  Jan: 0,
+  Feb: 1,
+  Mar: 2,
+  Apr: 3,
+  May: 4,
+  Jun: 5,
+  Jul: 6,
+  Aug: 7,
+  Sep: 8,
+  Oct: 9,
+  Nov: 10,
+  Dec: 11,
+};
+
+/** The unlock date for a challenge, from its `date` field ("Dec 13"). */
+export function unlockDateFor(day: number): Date | undefined {
+  const challenge = CHALLENGES.find((c) => c.day === day);
+  if (!challenge) return undefined;
+  const [mon, num] = challenge.date.split(" ");
+  const month = MONTHS[mon];
+  const date = Number(num);
+  if (month === undefined || !Number.isInteger(date)) return undefined;
+  return new Date(2026, month, date);
+}
+
+function startOfDay(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+/** True once the challenge's unlock date has arrived (local calendar day). */
+export function isUnlocked(day: number, now: Date = new Date()): boolean {
+  const unlock = unlockDateFor(day);
+  if (!unlock) return false;
+  return startOfDay(now) >= startOfDay(unlock);
+}
+
+function ordinal(n: number): string {
+  const s = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+  return n + (s[(v - 20) % 10] || s[v] || s[0]);
+}
+
+/** "December 21st" — the unlock date as shown on a locked challenge. */
+export function unlockLabel(day: number): string {
+  const unlock = unlockDateFor(day);
+  if (!unlock) return "";
+  const month = unlock.toLocaleString("en-US", { month: "long" });
+  return `${month} ${ordinal(unlock.getDate())}`;
 }
 
 /** Days with at least one stored attempt — i.e. completed challenges. */
@@ -81,19 +129,32 @@ export function completedDaySet(attempts: AttemptSummary[]): Set<number> {
   return new Set(attempts.map((a) => a.day));
 }
 
-/** The challenge the landing page should show: the first uncompleted day
- *  starting at `todayDay`, wrapping around to day 1 if needed. Returns
- *  null when all days are complete. */
-export function pickCurrentDay(
+/** Challenges in sequence order (challenge 1 first). */
+export function challengeOrder(): number[] {
+  return CHALLENGES.map((c) => c.day).sort((a, b) => a - b);
+}
+
+/** The challenge the landing page should show: the first uncompleted
+ *  challenge in sequence order. Returns null when all are complete. */
+export function pickCurrentDay(attempts: AttemptSummary[]): number | null {
+  const done = completedDaySet(attempts);
+  for (const day of challengeOrder()) {
+    if (!done.has(day)) return day;
+  }
+  return null;
+}
+
+/** The next uncompleted challenge after `afterDay` in sequence order.
+ *  Returns null when nothing after it is uncompleted. */
+export function nextUncompletedDay(
   attempts: AttemptSummary[],
-  todayDay: number,
+  afterDay: number,
 ): number | null {
   const done = completedDaySet(attempts);
-  const days = CHALLENGES.map((c) => c.day).sort((a, b) => a - b);
-  const startIdx = Math.max(0, days.indexOf(todayDay));
-  for (let i = 0; i < days.length; i++) {
-    const day = days[(startIdx + i) % days.length];
-    if (!done.has(day)) return day;
+  const days = challengeOrder();
+  const startIdx = days.indexOf(afterDay);
+  for (let i = startIdx + 1; i < days.length; i++) {
+    if (!done.has(days[i])) return days[i];
   }
   return null;
 }

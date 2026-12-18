@@ -1,13 +1,35 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import {
   NAUGHTY_LIST,
   NICE_LIST,
   type ChallengeDay,
 } from "@/lib/challenges";
+import { isUnlocked, unlockLabel } from "@/lib/history";
 import DaySession from "@/components/DaySession";
 
-export default function ChallengeView({ day }: { day: ChallengeDay }) {
+export default function ChallengeView({
+  day,
+  recordAttempt = true,
+  enforceGates = false,
+}: {
+  day: ChallengeDay;
+  /** Tester views pass false so trying a challenge doesn't count as
+   *  completing it in the public flow. */
+  recordAttempt?: boolean;
+  /** Public views enforce the date gates; the tester route doesn't. */
+  enforceGates?: boolean;
+}) {
+  // The lock is decided client-side (the server's clock can already be a
+  // day ahead in UTC). Until the mount effect runs, the session slot
+  // stays blank so a locked challenge never flashes a Start button.
+  const [locked, setLocked] = useState<boolean | null>(
+    enforceGates ? null : false,
+  );
+  useEffect(() => {
+    if (enforceGates) setLocked(!isUnlocked(day.day));
+  }, [day.day, enforceGates]);
   // The prompt shown here is the base prompt; at session creation the
   // server substitutes the list/cookie placeholders and appends a
   // greet-first instruction (see lib/challenges.ts buildSystemPrompt).
@@ -97,7 +119,15 @@ export default function ChallengeView({ day }: { day: ChallengeDay }) {
       )}
 
       <div className="text-left">
-        <DaySession key={day.day} day={day} />
+        {locked === null ? (
+          <div className="py-6" />
+        ) : locked ? (
+          <p className="text-center font-hand text-4xl font-bold text-zinc-700">
+            Unlocks {unlockLabel(day.day)}
+          </p>
+        ) : (
+          <DaySession key={day.day} day={day} recordAttempt={recordAttempt} />
+        )}
       </div>
     </div>
   );

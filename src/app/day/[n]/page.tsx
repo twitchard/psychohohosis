@@ -1,7 +1,7 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getChallenge } from "@/lib/challenges";
-import ChallengeView from "@/components/ChallengeView";
 
+/** The old /day/ routes now redirect to /challenge/ so nothing breaks. */
 export default async function DayPage({
   params,
 }: {
@@ -9,8 +9,6 @@ export default async function DayPage({
 }) {
   const { n } = await params;
   const dayNum = Number(n);
-  const day = getChallenge(dayNum);
-  if (!day || !Number.isInteger(dayNum)) notFound();
-
-  return <ChallengeView day={day} />;
+  if (!getChallenge(dayNum) || !Number.isInteger(dayNum)) notFound();
+  redirect(`/challenge/${n}`);
 }

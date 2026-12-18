@@ -1,39 +1,37 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { getChallenge } from "@/lib/challenges";
 import {
   ATTEMPTS_CHANGED_EVENT,
+  isUnlocked,
   latestAttemptPerDay,
   loadAttempts,
+  nextUncompletedDay,
   pickCurrentDay,
-  todayAdventDay,
+  unlockLabel,
   type AttemptSummary,
 } from "@/lib/history";
 import ChallengeView from "@/components/ChallengeView";
 import PastChallenges from "@/components/PastChallenges";
 
 /**
- * The landing page IS the challenge: today's challenge by its Dec 13–23
- * advent date (all 11 are unlocked, so a completed today rolls forward
- * to the next uncompleted day). Past Challenges appears below it only
- * once at least one challenge has been completed.
+ * The landing page IS the challenge: the first uncompleted challenge in
+ * sequence order (challenge 1 first), not today's date. A challenge you
+ * already finished is skipped; a locked one shows its unlock date
+ * instead of a Start button. Past Challenges appears below it only once
+ * at least one challenge has been completed.
  */
 export default function HomePage() {
-  const [todayDay, setTodayDay] = useState(() => todayAdventDay());
-  const [currentDay, setCurrentDay] = useState<number | null>(todayDay);
+  const [currentDay, setCurrentDay] = useState<number | null>(1);
   const [attempts, setAttempts] = useState<AttemptSummary[]>([]);
 
-  // On mount, load history and skip ahead if today's challenge is done.
-  // "Today" is the visitor's local date: the server renders with its own
-  // clock (e.g. Dec 17 UTC while it is still Dec 16 evening in Chicago),
-  // so recompute it client-side here.
+  // On mount, load history and jump to the first uncompleted challenge.
   useEffect(() => {
-    const localToday = todayAdventDay();
-    setTodayDay(localToday);
     const loaded = loadAttempts();
     setAttempts(loaded);
-    setCurrentDay(pickCurrentDay(loaded, localToday));
+    setCurrentDay(pickCurrentDay(loaded));
   }, []);
 
   // A completion anywhere (including this page's own session) refreshes
@@ -52,21 +50,22 @@ export default function HomePage() {
   const currentCompleted =
     currentDay !== null && attempts.some((a) => a.day === currentDay);
   const nextDay =
-    currentDay !== null ? pickCurrentDay(attempts, currentDay) : null;
+    currentDay !== null ? nextUncompletedDay(attempts, currentDay) : null;
   const next = nextDay !== null ? getChallenge(nextDay) : undefined;
+  const nextLocked = nextDay !== null && !isUnlocked(nextDay);
 
   return (
     <div>
       {current ? (
-        <ChallengeView day={current} />
+        <ChallengeView day={current} enforceGates />
       ) : (
         <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-6 text-center">
           <h1 className="text-3xl font-extrabold tracking-tight">
-            You&apos;ve completed all eleven days!
+            You&apos;ve completed all eleven challenges!
           </h1>
           <p className="mt-2 text-zinc-700">
-            Every challenge from Dec 13 to Dec 23 is done. Relive a favorite
-            below — or run one back and beat your score.
+            Every challenge is done. Relive a favorite below — or run one
+            back and beat your score.
           </p>
         </section>
       )}
@@ -75,26 +74,32 @@ export default function HomePage() {
       {current && currentCompleted && next && (
         <section className="mt-8 rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
           <h2 className="text-xl font-bold">
-            Done with Day {currentDay} — up next: Day {nextDay} · {next.title}
+            Done — up next: {next.title}
           </h2>
           <p className="mt-1 text-zinc-700">{next.teaser}</p>
-          <button
-            onClick={() => setCurrentDay(nextDay)}
-            className="mt-3 rounded-full bg-red-700 px-5 py-2 font-semibold text-white hover:bg-red-800"
-          >
-            Play Day {nextDay} →
-          </button>
+          {nextLocked ? (
+            <p className="mt-3 font-hand text-2xl font-bold text-zinc-700">
+              Unlocks {unlockLabel(nextDay)}
+            </p>
+          ) : (
+            <Link
+              href={`/challenge/${nextDay}`}
+              className="mt-3 inline-block rounded-full bg-red-700 px-5 py-2 font-semibold text-white hover:bg-red-800"
+            >
+              Play →
+            </Link>
+          )}
         </section>
       )}
 
-      {/* Just finished the last remaining day. */}
+      {/* Just finished the last remaining challenge. */}
       {current && currentCompleted && nextDay === null && (
         <section className="mt-8 rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-center">
           <h2 className="text-xl font-bold">
-            That was the last one — all eleven days complete!
+            That was the last one — all eleven challenges complete!
           </h2>
           <p className="mt-1 text-zinc-700">
-            Your results are below. Replay any day to beat your score.
+            Your results are below. Replay any challenge to beat your score.
           </p>
         </section>
       )}

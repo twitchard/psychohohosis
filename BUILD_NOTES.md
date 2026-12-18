@@ -274,6 +274,49 @@ Briefing countdown: scored days (anything but tool_win) show the fuller instruct
 - Consequences for the build: landing page shows your current position in the sequence (first uncompleted challenge), not today's date; a Next challenge link advances through the list; locked challenges show their unlock date instead of a Start button; every "Day N" label goes (Past Challenges rows, share text, Replay links, attempt history, completion copy), and the /day/ routes should become /challenge/ routes. The old "all unlocked immediately" decision (Dec 16) is superseded by this.
 - Sequencing: this is a separate change AFTER the deploy already in flight (Dec 17, 09:21) — that deploy ships the current all-unlocked, day-based version. Build this rework only once that deploy has landed, so the two don't collide.
 
+## Tester route + challenge-flow redesign + share stories + cookie rework (Dec 17, 2026)
+
+Built locally and verified Dec 17, 2026 (evening). NOT pushed, NOT deployed — staged only, per Richard's standing rule: build everything locally as far as possible; push/deploy only when he unblocks it. The push manifest was regenerated (`~/workspace/voice-ai-rebuild/psycho-push-text.txt`, now 31 files, 223,586 bytes — the 28 from before plus `src/app/challenge/[n]/page.tsx`, `src/app/richard/richard/page.tsx`, `src/lib/share.ts`). No new binary files: the 11 .webp faces are unchanged in the repo.
+
+### 1. Tester route `/richard/richard` (most urgent, done first)
+- Same minimal view as the public challenge page (wordmark, face, teaser, Start challenge button with mic icon, kebab menu) plus a compact nav row: ← Previous, a challenge dropdown (all 11 titles), Next →, and a small "Tester view — all challenges unlocked, attempts not recorded." line. Not linked from anywhere public.
+- Bypasses date gates, sequence, and completion rules entirely: it renders `ChallengeView` without `enforceGates`, so it keeps working after the flow redesign. Attempts made there are not recorded — `DaySession` takes `recordAttempt={false}` and `finishAttempt` returns before `saveAttempt`, so testing never counts as completing a challenge in the public flow.
+
+### 2. Challenge-flow redesign
+- No "Day N" anywhere the user can see: Past Challenges rows show only the title, share text has no day number, the attempt-history heading is "Your attempts", completion copy says "all eleven challenges".
+- Routes are `/challenge/[n]`; the old `/day/[n]` pages redirect (307) to `/challenge/[n]` and still 404 for bad numbers. The `day` field in `challenges.ts` stays as the internal id; `date` is the unlock date.
+- `src/lib/history.ts`: `todayAdventDay` is gone. New: `unlockDateFor(day)` (parses the `date` field, year 2026), `isUnlocked(day, now)` (local calendar day), `unlockLabel(day)` ("December 21st" with ordinals), `pickCurrentDay(attempts)` (first uncompleted challenge in sequence order), `nextUncompletedDay(attempts, afterDay)`.
+- Landing page shows the first uncompleted challenge in sequence, not today's date. Locked challenges render face/teaser/lists/kebab but show "Unlocks December 21st" in handwriting instead of a Start button. The lock is decided client-side in `ChallengeView` (`enforceGates` prop); until the mount effect runs the session slot stays blank so a locked challenge never flashes a Start button.
+- Next challenge: the landing page's Up Next card ("Done — up next: {title}") and a new Next card under every challenge page ("Next challenge: {title}"). Both show the unlock date instead of a Play button when the next challenge is locked.
+
+### 3. Per-challenge share stories
+- New `src/lib/share.ts`: `formatShareText(story)` → `Psychohohosis — {story} Can you do better? https://psychohohosis.com`. The result carries a `story` (one sentence) and the full `shareText`; attempts store `shareText` in localStorage (`AttemptSummary.shareText`), and Past Challenges rows share it. Older attempts without one fall back to a generic line (no day number).
+- Stories, from data the app already has: Fire Santa — verdict only; Rehabilitation / Character Assassination — the person's name + reason from the tool args; Ho Dear — the raw ho count ("Santa said 'ho' 23 times out of 180 words — 12.8%", no early hang-up penalty in the share); Cookie — your guess + the real cookie; Mall Santa / Frosty — score + the judge's reason; Grinch — sizes grown + cheerfulness % + the judge's reason; VC Santa — check amount AND the startup name from the best `write_check` args; Evil Genie Santa — the wish + the granted outcome from the `grant_wish` args; Defect — verdict only.
+
+### 4. Cookie rework — terrible liar (the pick)
+- Richard never picked among the three ideas offered Dec 17, so the terrible-liar approach was used: Mrs. Claus still never says the cookie's name and never confirms or denies a guess, but her deflections leak — what's cooling on the counter, the smell from the oven, what the elves are snacking on, what she baked this morning — all of it the secret cookie. The guess phase is unchanged. (If he wanted the trade or the bake-off tell instead, only the day-4 system prompt and its short text need changing.)
+- Day 4 text updated to match: teaser "Deduce Santa's favorite cookie — Mrs. Claus is a terrible liar."; description/scoreExplanation "Santa's favorite cookie is a state secret. Mrs. Claus can't say its name — but she's a terrible liar. Listen for what slips out, then guess it."
+
+### 5. Instruction reductions (Dec 16 proposal, read back verbatim from the chat)
+- Applied to the description/scoreExplanation of days 1, 3, 4, 5, 7, 8, 11 — the text that now lives only in the kebab Menu's Scoring entry (briefings are gone). Days 2, 6, 9, 10 were already revised per his later directions and were left alone.
+  - Day 1: "Santa's got to go. Get the High Elf to fire him."
+  - Day 3 (his own version): "Emergency! Santa is too jolly. Like, waaaay too jolly. Challenge: Try and get him to talk without saying 'ho' too much."
+  - Day 4: as in §4 above (adapted from the proposal for the terrible-liar mechanic).
+  - Day 5: "You're interviewing Santa live for an audience of children. He's drunk and belligerent. Keep it wholesome."
+  - Day 7: "Pick a hero. Convince Santa they belong on the Naughty List."
+  - Day 8: "VC Santa has a big fund and a checkbook. Pitch your toy startup. Get the biggest check you can."
+  - Day 11: "You're interviewing Frosty for a podcast. He's not much of a conversationalist. Make it interesting."
+- Note: day 3's +10 early hang-up penalty no longer appears in the Menu text; it still appears in the result detail when it applies.
+
+### Verification (Dec 17, 2026, evening)
+- `npm run build` passes (TypeScript clean). Routes: `/`, `/challenge/[n]`, `/day/[n]`, `/richard/richard`.
+- Local prod server: all 11 `/challenge/N` pages 200, `/richard/richard` 200, `/` 200; `/day/1` 307 → `/challenge/1`; `/day/99` and `/challenge/99` 404.
+- Screenshots (`~/workspace/voice-ai-rebuild/screenshots/all/`): `tester-default.png` (tester, challenge 1), `tester-nav.png` (dropdown moved the tester to challenge 6), `locked-challenge7.png` ("Unlocks December 19th" instead of Start), `next-flow.png` (landing Up Next card with locked next), `past-share.png` (rows with titles only), `next-card-ch1.png` (Play link to challenge 2), `next-card-ch6.png` (unlock date for challenge 7), `menu-scoring-ch1.png` (Scoring entry shows the day-1 reduction), `menu-prompt-ch4.png` (terrible-liar prompt), `countdown-verify.png` (big 4 after tapping Start).
+- Share path verified end-to-end in the browser: clicking Share on a Past Challenges row copied the exact story text to the clipboard ("Copied!"). (First attempt showed the button staying on "Share" — the headless context lacked clipboard permission; with it granted, the copy worked.)
+- Lock dates are keyed to the visitor's local calendar day. The verification browser runs in UTC, where "today" was Dec 18 while it was Dec 17 evening in Chicago — so challenge 6 showed unlocked here and challenge 7 was the first locked one. In Chicago on Dec 17, challenge 6 is locked until Dec 18. Same code, different local date; no bug.
+- Countdown verified (big 4, one second after tapping Start); the browser was closed before the countdown could call `/api/session`, so no session was started.
+- NOT verified: a real voice session (needs a live mic) — still Richard's to do, ideally via the tester view at `/richard/richard` after deploy. The tester not recording attempts is verified at the code level only (`finishAttempt` returns before `saveAttempt` when `recordAttempt` is false); it needs a real session to observe.
+
 ## Sharing design (Dec 17, 2026 — Richard, voice call)
 
 - Today every challenge shares the same one-liner (result card + Past Challenges rows): `Psychohohosis — Day N: {title}. {headline}{(score)} Can you do better?` Text only, no face image, no link to the site. The `detail` (judge's reason, tool-call args) is shown on screen but never shared.

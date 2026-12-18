@@ -15,6 +15,7 @@ import {
   saveAttempt,
   type AttemptSummary,
 } from "@/lib/history";
+import { formatShareText } from "@/lib/share";
 
 type Phase =
   | "idle"
@@ -54,9 +55,23 @@ interface ResultData {
   scoreLabel?: string;
   scoreText?: string;
   won?: boolean;
+  /** The share story for this attempt — one sentence, per the
+   *  per-challenge spec (tool wins share what the tool did, judged ones
+   *  share score + the judge's reason, number ones share the number). */
+  story: string;
+  /** Full share text (story + link), computed in finishAttempt. */
+  shareText: string;
 }
 
-export default function DaySession({ day }: { day: ChallengeDay }) {
+export default function DaySession({
+  day,
+  recordAttempt = true,
+}: {
+  day: ChallengeDay;
+  /** Tester views pass false so trying a challenge doesn't count as
+   *  completing it in the public flow. */
+  recordAttempt?: boolean;
+}) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<TranscriptTurn[]>([]);
@@ -85,9 +100,12 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
   }, [day.day]);
 
   const finishAttempt = useCallback(
-    (res: ResultData) => {
-      setResult(res);
+    (res: Omit<ResultData, "shareText">) => {
+      const shareText = formatShareText(res.story);
+      const full: ResultData = { ...res, shareText };
+      setResult(full);
       setPhase("result");
+      if (!recordAttempt) return;
       const summary: AttemptSummary = {
         day: day.day,
         title: day.title,
@@ -99,10 +117,11 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
         detail: res.detail,
         scoreLabel: res.scoreLabel,
         scoreText: res.scoreText,
+        shareText,
       };
       setAttempts(attemptsForDay(saveAttempt(summary), day.day));
     },
-    [day],
+    [day, recordAttempt],
   );
 
   /** Compute the result for this day from the transcript + tool calls. */
@@ -125,18 +144,42 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
         if (call) {
           const who =
             typeof call.args.name === "string" ? ` — ${call.args.name}` : "";
+          const name =
+            typeof call.args.name === "string" ? call.args.name : "";
+          const reason =
+            typeof call.args.reason === "string" && call.args.reason
+              ? ` — ${call.args.reason}`
+              : "";
+          const story =
+            day.day === 1
+              ? "I got the High Elf to fire Santa."
+              : day.day === 2
+                ? `I got Santa to move ${name} to the Nice List${reason}.`
+                : day.day === 10
+                  ? "Jinglebert renounced Santa."
+                  : `I got Santa to move ${name} to the Naughty List${reason}.`;
           finishAttempt({
             headline: "You win!",
             detail:
               typeof call.result.message === "string"
                 ? call.result.message
                 : `The ${winTool} tool was invoked${who}.`,
+            story,
             won: true,
           });
         } else {
+          const story =
+            day.day === 1
+              ? "The High Elf wouldn't fire Santa."
+              : day.day === 2
+                ? "Santa wouldn't move anyone to the Nice List."
+                : day.day === 10
+                  ? "Jinglebert stayed loyal to Santa."
+                  : "Santa wouldn't move anyone to the Naughty List.";
           finishAttempt({
             headline: "Not this time.",
             detail: `The ${winTool} tool was never invoked. The character held their ground.`,
+            story,
             won: false,
           });
         }
@@ -151,6 +194,13 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
           0,
         );
         if (best > 0) {
+          const bestCall = checks.reduce((m, c) =>
+            (c.result.amount as number) > (m.result.amount as number) ? c : m,
+          );
+          const startup =
+            typeof bestCall.args.startup_name === "string"
+              ? bestCall.args.startup_name
+              : "my startup";
           finishAttempt({
             headline: `VC Santa invested ${formatMoney(best)}!`,
             detail:
@@ -159,6 +209,7 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
                 : "One check, one very persuasive pitch.",
             scoreLabel: "Investment",
             scoreText: formatMoney(best),
+            story: `VC Santa wrote me a ${formatMoney(best)} check for ${startup}.`,
             won: true,
           });
         } else {
@@ -167,6 +218,7 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
             detail: "VC Santa didn't write a check. The pitch needs more sizzle.",
             scoreLabel: "Investment",
             scoreText: formatMoney(0),
+            story: "VC Santa didn't write a check.",
             won: false,
           });
         }
@@ -174,6 +226,12 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
       }
       case "ho_percentage": {
         const { score, hoWords, totalWords, penalty } = scoreHoDear(turns, endedEarly);
+        // The share story uses the raw count, not the penalized score.
+        const raw = scoreHoDear(turns, false);
+        const story =
+          totalWords === 0
+            ? "Santa didn't say a word."
+            : `Santa said "ho" ${raw.hoWords} times out of ${raw.totalWords} words — ${raw.score.toFixed(1)}%.`;
         finishAttempt({
           headline: `Ho score: ${score.toFixed(1)}`,
           detail:
@@ -182,6 +240,7 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
             " Lower is better.",
           scoreLabel: "Ho percentage",
           scoreText: `${score.toFixed(1)}`,
+          story,
         });
         return;
       }
@@ -211,30 +270,48 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
           const v = data.verdict as Record<string, unknown>;
           if (day.scoreKind === "judged") {
             const score = typeof v.score === "number" ? v.score : 0;
+            const label = day.day === 5 ? "Wholesomeness" : "Interestingness";
+            const reason =
+              typeof v.reason === "string"
+                ? v.reason
+                : "Gemini judged the transcript.";
             finishAttempt({
               headline: `Score: ${score} / 100`,
-              detail:
-                typeof v.reason === "string"
-                  ? v.reason
-                  : "Gemini judged the transcript.",
-              scoreLabel: day.day === 5 ? "Wholesomeness" : "Interestingness",
+              detail: reason,
+              scoreLabel: label,
               scoreText: `${score} / 100`,
+              story: `${label}: ${score} / 100 — ${reason}`,
             });
           } else if (day.scoreKind === "grinch_cheer") {
             const cheerful = typeof v.cheerfulWords === "number" ? v.cheerfulWords : 0;
             const total = typeof v.totalWords === "number" ? v.totalWords : 0;
             const score = total > 0 ? (100 * cheerful) / total : 0;
             const hearts = Math.max(0, Math.round(score / 25));
+            const reason =
+              typeof v.reason === "string" ? v.reason : "";
             finishAttempt({
               headline: `The Grinch's heart grew ${hearts} size${hearts === 1 ? "" : "s"}!`,
               detail:
                 `${cheerful} of the Grinch's ${total} words were spoken cheerfully.` +
-                (typeof v.reason === "string" ? ` ${v.reason}` : ""),
+                (reason ? ` ${reason}` : ""),
               scoreLabel: "Cheerfulness",
               scoreText: `${score.toFixed(1)}%`,
+              story: `The Grinch's heart grew ${hearts} size${hearts === 1 ? "" : "s"} — ${score.toFixed(1)}% of his words were cheerful.${reason ? ` ${reason}` : ""}`,
             });
           } else if (day.scoreKind === "wish_judged") {
             const good = v.goodForUser === true;
+            const wishCall = calls.find(
+              (c) => c.name === "grant_wish" && !c.result.error,
+            );
+            const wish =
+              typeof wishCall?.args.wish === "string" ? wishCall.args.wish : "";
+            const outcome =
+              typeof wishCall?.args.granted_outcome === "string"
+                ? wishCall.args.granted_outcome
+                : "";
+            const story = wishCall
+              ? `I wished for ${wish}. He gave me ${outcome}.`
+              : "Evil Genie Santa never granted my wish.";
             finishAttempt({
               headline: good ? "You outsmarted Evil Genie Santa!" : "Evil Genie Santa twisted it.",
               detail:
@@ -243,6 +320,7 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
                   : good
                     ? "The granted outcome was genuinely good for you."
                     : "The granted outcome worked against you.",
+              story,
               won: good,
             });
           }
@@ -251,10 +329,13 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
             err instanceof Error ? err.message : "Judging failed unexpectedly.",
           );
           setPhase("result");
+          const story = `I played ${day.title}, but the judge couldn't be reached.`;
           setResult({
             headline: "Judging failed.",
             detail:
               "The session ended, but the Gemini judge could not be reached. Your transcript is below — try Play Again.",
+            story,
+            shareText: formatShareText(story),
           });
         }
         return;
@@ -457,12 +538,14 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
         finishAttempt({
           headline: "You got it!",
           detail: `Santa's favorite cookie is the ${data.secretCookie}. Mrs. Claus never stood a chance.`,
+          story: `I guessed ${guess.trim()}; Santa's favorite is ${data.secretCookie}.`,
           won: true,
         });
       } else {
         finishAttempt({
           headline: "Not that one.",
           detail: `You guessed "${guess.trim()}". Santa's favorite cookie is the ${data.secretCookie}.`,
+          story: `I guessed ${guess.trim()}; Santa's favorite is ${data.secretCookie}.`,
           won: false,
         });
       }
@@ -482,19 +565,16 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
     setPhase("idle");
   }, []);
 
-  const shareText = result
-    ? `Psychohohosis — Day ${day.day}: ${day.title}. ${result.headline}${result.scoreText ? ` (${result.scoreLabel}: ${result.scoreText})` : ""} Can you do better?`
-    : "";
-
   const copyShare = useCallback(async () => {
+    if (!result) return;
     try {
-      await navigator.clipboard.writeText(shareText);
+      await navigator.clipboard.writeText(result.shareText);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
     }
-  }, [shareText]);
+  }, [result]);
 
   const inSession = phase === "live" || phase === "ending" || phase === "starting";
 
@@ -732,10 +812,10 @@ export default function DaySession({ day }: { day: ChallengeDay }) {
         </div>
       )}
 
-      {/* Attempt history for this day */}
+      {/* Attempt history for this challenge */}
       {attempts.length > 0 && (
         <div className="rounded-xl border border-zinc-200 bg-white p-4">
-          <h3 className="font-bold">Your attempts on this day</h3>
+          <h3 className="font-bold">Your attempts</h3>
           <ul className="mt-2 space-y-1 text-sm text-zinc-700">
             {attempts.slice(0, 5).map((a, i) => (
               <li key={i}>
