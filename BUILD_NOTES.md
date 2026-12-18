@@ -515,10 +515,12 @@ Fix: all 9 greeting instructions (8 inline in the system prompts + the Grinch's 
 
 Verification (local only): `npm run build` passes; grep confirms 0 unconditional "Open the conversation" lines and 0 "Begin by greeting" lines remain, 9 conditional rules present. A real session (does the model actually skip the greeting after a substantive opener?) is only verifiable by playing — the instruction is in the prompt, but model behavior is the judge.
 
+Push: manifest unchanged at 38 paths. Remote head verified = 8de2b4c5 (matched sync record) before pushing. Commit `5fbfe442f43a3e2cccc5b64b5701afcbb087dc8b` ("Psychohohosis: greetings only for a generic hello, Fire Santa back last with new teaser"). Read-back at the new SHA confirmed (9 conditional rules, 0 unconditional, day 7 Dec 24 with the new teaser, not hidden). Sync record updated to 14 entries. Verified live: /challenge/7 serves the new teaser with no next arrow; /challenge/11 has its next arrow (to Fire Santa).
+
 ## Dec 18, 2026 — Fire Santa is back, last in the flow
 
 Richard (Dec 18, 17:24 CST): he does like the High Elf / Fire Santa challenge — add it back at the end. And (17:24 CST): the teaser should be "Santa is answerable only to the High Elf. Can you get Santa fired?" (Current teaser was "Convince the High Elf to fire Santa.")
 
 Change: `hidden: true` removed from day 7; date moved Dec 19 → Dec 24 so it sorts last; teaser set to his line (capitalized as a sentence: "Santa is answerable only to the High Elf. Can you get Santa fired?"). The day number stays 7, so /challenge/7, past attempts, and histogram keys (wins:7) are unchanged. Ordering: `visibleChallengeOrder()` and `nextVisibleDay()` in `src/lib/history.ts` now sort by unlock date instead of day number (the two agree everywhere except Fire Santa). Completion copy in `src/app/page.tsx` updated from four to five challenges.
 
-Verification (local only): `npm run build` passes. Headless browser (`/tmp/verify-fire-santa.mjs`): visible order via arrows is 1 → 2 → 3 → 11 → 7; /challenge/7 shows the new teaser, prev arrow → /challenge/11, no next arrow (it is last).
+Verification (local only): `npm run build` passes. Headless browser (`/tmp/verify-fire-santa.mjs`): visible order via arrows is 1 → 2 → 3 → 11 → 7; /challenge/7 shows the new teaser, prev arrow → /challenge/11, no next arrow (it is last). Shipped in the same 5fbfe44 commit as the greeting fix (see above).

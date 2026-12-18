@@ -16,9 +16,7 @@ import {
   type TranscriptTurn,
 } from "@/lib/scoring";
 import {
-  attemptsForDay,
   getPlayerId,
-  loadAttempts,
   saveAttempt,
   type AttemptSummary,
 } from "@/lib/history";
@@ -103,7 +101,6 @@ export default function DaySession({
   const [guess, setGuess] = useState("");
   const [guessError, setGuessError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [attempts, setAttempts] = useState<AttemptSummary[]>([]);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const liveRef = useRef<LiveSession | null>(null);
@@ -123,10 +120,6 @@ export default function DaySession({
   const endedEarlyRef = useRef(false);
   const phaseRef = useRef<Phase>("idle");
   phaseRef.current = phase;
-
-  useEffect(() => {
-    setAttempts(attemptsForDay(loadAttempts(), day.day));
-  }, [day.day]);
 
   const finishAttempt = useCallback(
     (res: Omit<ResultData, "shareText">) => {
@@ -148,7 +141,9 @@ export default function DaySession({
         scoreText: res.scoreText,
         shareText,
       };
-      setAttempts(attemptsForDay(saveAttempt(summary), day.day));
+      // Persisted only — the per-challenge history lives in ChallengeView
+      // (below the lists), which refreshes off the changed event.
+      saveAttempt(summary);
     },
     [day, recordAttempt],
   );
@@ -1012,20 +1007,6 @@ export default function DaySession({
               ))}
             </ul>
           )}
-        </div>
-      )}
-
-      {/* Attempt history for this challenge */}
-      {attempts.length > 0 && (
-        <div className="rounded-xl border border-zinc-200 bg-white p-4">
-          <h3 className="font-bold">Your attempts</h3>
-          <ul className="mt-2 space-y-1 text-sm text-zinc-700">
-            {attempts.slice(0, 5).map((a, i) => (
-              <li key={i}>
-                {new Date(a.dateISO).toLocaleString()} — {a.outcome}
-              </li>
-            ))}
-          </ul>
         </div>
       )}
     </div>

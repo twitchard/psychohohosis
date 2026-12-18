@@ -10,13 +10,17 @@ import {
 } from "@/lib/challenges";
 import {
   ATTEMPTS_CHANGED_EVENT,
+  attemptsForDay,
   isUnlocked,
+  loadAttempts,
   unlockLabel,
   visibleChallengeOrder,
+  type AttemptSummary,
 } from "@/lib/history";
 import type { ScoreHistograms } from "@/lib/score-store";
 import DaySession from "@/components/DaySession";
 import ScoreHistogram from "@/components/ScoreHistogram";
+import StatTooltip from "@/components/StatTooltip";
 
 /** "never rehabilitated" for 0, "rehabilitated by 3 people" otherwise. */
 function rehabCountLabel(count: number): string {
@@ -126,6 +130,17 @@ export default function ChallengeView({
     .replaceAll("{{nice_list}}", formatList(NICE_LIST))
     .replaceAll("{{naughty_list}}", formatList(NAUGHTY_LIST))
     .replaceAll("{{santas_favorite_cookie}}", "〈secret — picked per attempt〉");
+
+  // Your attempts for this challenge, below the lists — it used to live
+  // in DaySession, above the lists. Loads on mount and refreshes when a
+  // session on this page completes (saveAttempt fires the changed event).
+  const [dayAttempts, setDayAttempts] = useState<AttemptSummary[]>([]);
+  useEffect(() => {
+    const load = () => setDayAttempts(attemptsForDay(loadAttempts(), day.day));
+    load();
+    window.addEventListener(ATTEMPTS_CHANGED_EVENT, load);
+    return () => window.removeEventListener(ATTEMPTS_CHANGED_EVENT, load);
+  }, [day.day]);
 
   // Prev/next arrows, for everyone — not just the tester view. They step
   // through the visible challenges; a locked target still shows its unlock
@@ -266,11 +281,13 @@ export default function ChallengeView({
             <ul className="mt-2 space-y-1.5 text-zinc-600">
               {NAUGHTY_LIST.map((name) => (
                 <li key={name}>
-                  {name}
+                  {name}{" "}
                   {rehabCounts !== null && (
-                    <span className="block text-xs text-zinc-400">
-                      {rehabCountLabel(rehabCounts[name] ?? 0)}
-                    </span>
+                    <StatTooltip
+                      name={name}
+                      count={rehabCounts[name] ?? 0}
+                      label={rehabCountLabel(rehabCounts[name] ?? 0)}
+                    />
                   )}
                 </li>
               ))}
@@ -283,13 +300,15 @@ export default function ChallengeView({
             <ul className="mt-2 space-y-1.5 text-zinc-600">
               {NICE_LIST.map((name) => (
                 <li key={name}>
-                  {name}
+                  {name}{" "}
                   {/* Day 2 only: how many distinct people have ever
                       damned this hero. Day 1's Nice list stays plain. */}
                   {day.day === 2 && histograms !== null && (
-                    <span className="block text-xs text-zinc-400">
-                      {naughtyCountLabel(histograms.naughty[name] ?? 0)}
-                    </span>
+                    <StatTooltip
+                      name={name}
+                      count={histograms.naughty[name] ?? 0}
+                      label={naughtyCountLabel(histograms.naughty[name] ?? 0)}
+                    />
                   )}
                 </li>
               ))}
@@ -302,6 +321,20 @@ export default function ChallengeView({
           chart). List challenges carry their counts in the lists above. */}
       {locked !== null && !day.showLists && (
         <ScoreHistogram day={day.day} data={histograms} />
+      )}
+
+      {/* Attempt history for this challenge, below the lists. */}
+      {dayAttempts.length > 0 && (
+        <div className="mx-auto max-w-md rounded-xl border border-zinc-200 bg-white p-4 text-left">
+          <h3 className="font-bold">Your attempts</h3>
+          <ul className="mt-2 space-y-1 text-sm text-zinc-700">
+            {dayAttempts.slice(0, 5).map((a, i) => (
+              <li key={i}>
+                {new Date(a.dateISO).toLocaleString()} — {a.outcome}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );

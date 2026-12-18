@@ -4,8 +4,17 @@ import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getChallenge } from "@/lib/challenges";
-import { isUnlocked, nextVisibleDay, unlockLabel } from "@/lib/history";
+import {
+  ATTEMPTS_CHANGED_EVENT,
+  isUnlocked,
+  latestAttemptPerDay,
+  loadAttempts,
+  nextVisibleDay,
+  unlockLabel,
+  type AttemptSummary,
+} from "@/lib/history";
 import ChallengeView from "@/components/ChallengeView";
+import PastChallenges from "@/components/PastChallenges";
 
 /** One challenge, with a Next challenge step below it. The lock is
  *  decided client-side (the server's clock can already be a day ahead
@@ -28,6 +37,18 @@ export default function ChallengePage({
   useEffect(() => {
     if (next) setNextLocked(!isUnlocked(next.day));
   }, [next?.day]);
+
+  // Your attempts, below the lists (and the Next card) — same spot as
+  // on the landing page, so the history is in the same place everywhere.
+  // Refreshes when a session on this page completes.
+  const [attempts, setAttempts] = useState<AttemptSummary[]>([]);
+  useEffect(() => {
+    setAttempts(loadAttempts());
+    const refresh = () => setAttempts(loadAttempts());
+    window.addEventListener(ATTEMPTS_CHANGED_EVENT, refresh);
+    return () =>
+      window.removeEventListener(ATTEMPTS_CHANGED_EVENT, refresh);
+  }, []);
 
   if (!day || !Number.isInteger(dayNum)) notFound();
 
@@ -57,6 +78,8 @@ export default function ChallengePage({
           That&apos;s the last challenge.
         </p>
       )}
+
+      <PastChallenges attempts={latestAttemptPerDay(attempts)} />
     </div>
   );
 }
