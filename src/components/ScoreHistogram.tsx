@@ -24,7 +24,7 @@ export default function ScoreHistogram({
   if (!data) return null;
 
   // Binary challenges: how many distinct people have done it.
-  if (day === 1 || day === 4 || day === 9 || day === 10) {
+  if (day === 7 || day === 4 || day === 9 || day === 10) {
     const wins = data.wins[String(day)] ?? 0;
     return (
       <p className="text-center text-sm text-zinc-500">

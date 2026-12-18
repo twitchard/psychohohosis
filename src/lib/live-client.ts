@@ -24,6 +24,18 @@
 import { GoogleGenAI, InteractionWebRTCTransport } from "@google/genai";
 import type { TranscriptTurn } from "./scoring";
 
+/** The one-line text trigger that makes the character speak first.
+ *  Duplex only generates in response to input: with no user audio yet,
+ *  the model would otherwise stay silent until the player speaks. The
+ *  system prompt already tells the character to greet first (see
+ *  buildSystemPrompt in lib/challenges.ts); this text turn is the input
+ *  that lets it do so. Sent once, on first connect only — reconnects keep
+ *  the existing conversation going. The SDK's session.send(string) sends
+ *  it as an { event_type: "input", content: [{ type: "text", text }] }
+ *  event (verified in node_modules/@google/genai/dist/index.mjs). */
+export const GREETING_TRIGGER =
+  "Please greet me in character to start our conversation.";
+
 export interface ToolCallRecord {
   name: string;
   args: Record<string, unknown>;
@@ -89,6 +101,8 @@ export class LiveSession {
   private stopped = false;
   private receiveTask: Promise<void> | null = null;
   private connectedNotified = false;
+  /** The greet-first trigger has been sent (once, first connect only). */
+  private greetingSent = false;
 
   constructor(
     interactionId: string,
@@ -206,6 +220,31 @@ export class LiveSession {
     // releases it on pagehide.
   }
 
+  /** First connection only: start the challenge timer (via onConnected)
+   *  and make the character speak first (via sendGreeting). Reconnects
+   *  skip both — the timer keeps running and the conversation already
+   *  started. Kept as its own method so the once-only gating is
+   *  unit-testable without a live connection. */
+  private onFirstConnect(): void {
+    if (this.connectedNotified) return;
+    this.connectedNotified = true;
+    this.callbacks.onConnected?.();
+    void this.sendGreeting();
+  }
+
+  /** Send the greet-first text trigger (GREETING_TRIGGER). A failed
+   *  greeting must not kill the session — the player can still speak
+   *  first and the model will respond as before. */
+  private async sendGreeting(): Promise<void> {
+    if (this.greetingSent || !this.session) return;
+    this.greetingSent = true;
+    try {
+      await this.session.send(GREETING_TRIGGER);
+    } catch {
+      // Ignore: the session is usable without the greeting.
+    }
+  }
+
   private async runWithReconnect(): Promise<void> {
     const ai = new GoogleGenAI({ apiKey: this.authToken, apiVersion: "v1beta" });
     // A reconnect storm must not spin forever on a broken connection: cap
@@ -220,11 +259,9 @@ export class LiveSession {
           api_version: "v1beta",
         });
         // First connection only — reconnects must not restart the
-        // challenge timer, which keeps running while reconnecting.
-        if (!this.connectedNotified) {
-          this.connectedNotified = true;
-          this.callbacks.onConnected?.();
-        }
+        // challenge timer, which keeps running while reconnecting, and
+        // must not re-greet (the conversation already started).
+        this.onFirstConnect();
         try {
           for await (const event of this.session.receive()) {
             if (this.stopped && event.event_type !== "interaction.completed") {

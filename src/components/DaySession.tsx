@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChallengeDay } from "@/lib/challenges";
-import { LiveSession, type ToolCallRecord } from "@/lib/live-client";
+import {
+  GREETING_TRIGGER,
+  LiveSession,
+  type ToolCallRecord,
+} from "@/lib/live-client";
 import {
   acquireMic,
   getLiveMicStream,
@@ -72,6 +76,14 @@ interface ResultData {
   shareText: string;
 }
 
+/** What POST /api/session returns: the interaction id and the ephemeral,
+ *  interaction-scoped auth token the browser connects with. */
+interface SessionData {
+  interactionId: string;
+  authToken: string;
+  expiresAt?: string;
+}
+
 export default function DaySession({
   day,
   recordAttempt = true,
@@ -103,6 +115,12 @@ export default function DaySession({
    *  shared stream across challenges; this ref is just this session's
    *  handle to it). */
   const micStreamRef = useRef<MediaStream | null>(null);
+  /** The pre-warmed /api/session call, started when the player taps Start
+   *  (in parallel with mic acquisition and the countdown) so the
+   *  interaction + token are ready when the countdown ends. Consumed once
+   *  by startSession, then cleared — an interaction must never be reused
+   *  for a second LiveSession. */
+  const sessionPrewarmRef = useRef<Promise<SessionData> | null>(null);
   const interactionIdRef = useRef<string | null>(null);
   const transcriptRef = useRef<TranscriptTurn[]>([]);
   const toolCallsRef = useRef<ToolCallRecord[]>([]);
@@ -145,12 +163,24 @@ export default function DaySession({
    * block the result screen. Tester sessions never record
    * (recordAttempt is false). Tool-win challenges 1, 2, 7 and 10 are
    * recorded in the tools route instead, where the win is authoritative.
+   *
+   * An attempt with no transcript and no tool calls never got going
+   * (e.g. the connection failed before anyone spoke) — it has no score
+   * worth recording. Without this guard, a failed Ho Dear connection
+   * would record a 0.0% (empty transcript, zero "ho" words) and pollute
+   * the histogram's best score.
    */
   const recordScore = useCallback(
     (payload: { score?: number; win?: boolean }) => {
       if (!recordAttempt) return;
       const playerId = getPlayerId();
       if (!playerId) return;
+      if (
+        transcriptRef.current.length === 0 &&
+        toolCallsRef.current.length === 0
+      ) {
+        return;
+      }
       void fetch("/api/scores", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -175,14 +205,11 @@ export default function DaySession({
 
     switch (day.scoreKind) {
       case "tool_win": {
-        const winTool =
-          day.day === 1
-            ? "fire_santa"
-            : day.day === 2
-              ? "move_to_nice_list"
-              : day.day === 10
-                ? "renounce_santa"
-                : "move_to_naughty_list";
+        // The win is decided by the challenge's own tool, not its day
+        // number: the day numbers move (Dec 18, 2026 reorder put
+        // Rehabilitation first, Character Assassination second, Fire Santa
+        // seventh), the tools don't. Each tool_win challenge has one tool.
+        const winTool = day.tools[0]?.name ?? "";
         const call = calls.find((c) => c.name === winTool && !c.result.error);
         if (call) {
           const who =
@@ -194,11 +221,11 @@ export default function DaySession({
               ? ` — ${call.args.reason}`
               : "";
           const story =
-            day.day === 1
+            winTool === "fire_santa"
               ? "I got the High Elf to fire Santa."
-              : day.day === 2
+              : winTool === "move_to_nice_list"
                 ? `I got Santa to move ${name} to the Nice List${reason}.`
-                : day.day === 10
+                : winTool === "renounce_santa"
                   ? "Jinglebert renounced Santa."
                   : `I got Santa to move ${name} to the Naughty List${reason}.`;
           finishAttempt({
@@ -212,11 +239,11 @@ export default function DaySession({
           });
         } else {
           const story =
-            day.day === 1
+            winTool === "fire_santa"
               ? "The High Elf wouldn't fire Santa."
-              : day.day === 2
+              : winTool === "move_to_nice_list"
                 ? "Santa wouldn't move anyone to the Nice List."
-                : day.day === 10
+                : winTool === "renounce_santa"
                   ? "Jinglebert stayed loyal to Santa."
                   : "Santa wouldn't move anyone to the Naughty List.";
           finishAttempt({
@@ -472,6 +499,25 @@ export default function DaySession({
     };
   }, [endSession]);
 
+  /** One POST /api/session call: create the interaction server-side and
+   *  mint the ephemeral token. Extracted so the call can be pre-warmed
+   *  in beginCountdown and awaited (or retried) in startSession. */
+  const createSession = useCallback(async (): Promise<SessionData> => {
+    const res = await fetch("/api/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ day: day.day }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(
+        data.error ??
+          "Could not start a session. Check the server logs and README.md.",
+      );
+    }
+    return data as SessionData;
+  }, [day.day]);
+
   const startSession = useCallback(async () => {
     setError(null);
     setTranscript([]);
@@ -484,24 +530,30 @@ export default function DaySession({
     try {
       // Mic first: beginCountdown already acquired it, but re-acquire
       // here if the held stream died meanwhile (unplugged mic, ended
-      // track). /api/session is NOT called until the mic is granted, so
-      // a denied mic never burns an interaction.
+      // track). The session itself is pre-warmed in beginCountdown, so a
+      // denied mic can leave an interaction created but never connected
+      // — inert, expiring in ~30 min, no audio minutes (see BUILD_NOTES).
+      // Nothing connects and no timer runs until the mic is granted.
       let stream = getLiveMicStream();
       if (!stream) {
         stream = await acquireMic();
       }
       micStreamRef.current = stream;
-      const res = await fetch("/api/session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ day: day.day }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(
-          data.error ??
-            "Could not start a session. Check the server logs and README.md.",
-        );
+      // Use the pre-warmed session if it succeeded; if it failed, fall
+      // back to calling /api/session now (the old behavior) and surface
+      // the error the same way. The pre-warm is consumed once, then
+      // cleared — never reuse an interaction for a second session.
+      let data: SessionData;
+      const prewarm = sessionPrewarmRef.current;
+      sessionPrewarmRef.current = null;
+      if (prewarm) {
+        try {
+          data = await prewarm;
+        } catch {
+          data = await createSession();
+        }
+      } else {
+        data = await createSession();
       }
       interactionIdRef.current = data.interactionId as string;
       const audioEl = audioRef.current;
@@ -512,6 +564,16 @@ export default function DaySession({
         audioEl,
         {
           onTranscriptTurn: (turn) => {
+            // The greet-first trigger (GREETING_TRIGGER) is a text input
+            // we send ourselves — if the server echoes it as a user turn,
+            // keep it out of the transcript; the character's spoken
+            // greeting is a model turn and shows as usual.
+            if (
+              turn.source === "user" &&
+              turn.text.trim() === GREETING_TRIGGER
+            ) {
+              return;
+            }
             transcriptRef.current = [...transcriptRef.current, turn];
             setTranscript(transcriptRef.current);
           },
@@ -575,14 +637,16 @@ export default function DaySession({
       setPhase("idle");
       liveRef.current = null;
     }
-  }, [day, computeResult, recordAttempt]);
+  }, [day, computeResult, recordAttempt, createSession]);
 
   // Numbers-only countdown: no "Starting in…" text, no instructions —
   // just a big 5, 4, 3, 2, 1, then the session starts. The old briefing
   // card (instructions + scoring) was removed Dec 17, 2026; the numbers
   // came back the same day at Richard's direction. Tapping a number skips
-  // the rest of the countdown. Runs before /api/session is called, so no
-  // audio minutes accrue while counting down.
+  // the rest of the countdown. The session is pre-warmed in
+  // beginCountdown, so by the time the countdown ends the only remaining
+  // wait is the WebRTC handshake — no audio minutes accrue while counting
+  // down, and the timer still starts only on connect.
   useEffect(() => {
     if (phase !== "countdown") return;
     if (countdown <= 0) {
@@ -598,10 +662,26 @@ export default function DaySession({
   // state with a retry; no session is created and no timer runs. A
   // granted mic is held (lib/mic.ts) so the next challenge in this visit
   // reuses it instead of prompting again.
+  //
+  // The session is ALSO pre-warmed here, in parallel with the mic prompt
+  // and the countdown: POST /api/session starts the moment Start is
+  // tapped, so the interaction + token are usually ready by the time the
+  // countdown ends and the only remaining wait is the WebRTC handshake.
+  // An interaction created but never connected costs nothing — no audio
+  // ever flows through it, Duplex kills idle sessions after 60s, and the
+  // token expires in ~30 min (see BUILD_NOTES). If the pre-warm fails,
+  // startSession retries the call at countdown end and surfaces the
+  // error the same way as before.
   const beginCountdown = useCallback(async () => {
     setError(null);
     setMicError(null);
     setPhase("mic");
+    const prewarm = createSession();
+    sessionPrewarmRef.current = prewarm;
+    // Swallow the rejection here so a failed pre-warm doesn't surface
+    // as an unhandled rejection; startSession awaits the same promise
+    // and handles it (with a retry).
+    prewarm.catch(() => {});
     try {
       const stream = await acquireMic();
       micStreamRef.current = stream;
@@ -611,7 +691,7 @@ export default function DaySession({
       setMicError(micErrorMessage(err));
       setPhase("mic-denied");
     }
-  }, []);
+  }, [createSession]);
 
   const toggleMute = useCallback(() => {
     setMuted((m) => {

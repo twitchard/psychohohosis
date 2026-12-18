@@ -390,3 +390,67 @@ Built on top of the rehab histogram above; nothing in it was reverted. Day 3's v
 ## Files for the next push (histogram build + this build)
 
 New files (not yet in `~/workspace/voice-ai-rebuild/psycho-push-text.txt`): `src/lib/score-store.ts`, `src/lib/mic.ts`, `src/app/api/scores/route.ts`, `src/app/api/score-histograms/route.ts`, `src/components/ScoreHistogram.tsx` — plus the two from the rehab build, `src/lib/rehab-store.ts` and `src/app/api/rehab-counts/route.ts`. Changed files: `src/lib/challenges.ts`, `src/lib/history.ts`, `src/lib/live-client.ts`, `src/components/DaySession.tsx`, `src/components/ChallengeView.tsx`, `src/app/api/tools/[name]/route.ts`, `package.json` + `package-lock.json` (`@vercel/kv` 3.0.0), `BUILD_NOTES.md`.
+
+## Cookie challenge archived + dead time before Santa speaks (Dec 18, 2026 — LOCAL ONLY, not pushed or deployed)
+
+### 1. Challenge 4 (Mrs. Claus / Memory Hole Cookie) is archived, not deleted
+- Richard doesn't like the cookie challenge. `src/lib/challenges.ts` gained a `hidden?: boolean` flag on `ChallengeDay`; day 4 has `hidden: true`. Nothing was deleted: the challenge, its prompts, its histogram data (`wins:4`, `scores` entries), its guess route, and `/challenge/4` all still exist.
+- Public flow skips hidden challenges: `src/lib/history.ts` `challengeOrder()` now returns visible challenges only (`visibleChallengeOrder()`), so `pickCurrentDay` and `nextUncompletedDay` never land on 4 — the sequence is 1, 2, 3, 5, 6, 7, 8, 9, 10, 11. New `nextVisibleDay(afterDay)` drives the Next card on `/challenge/[n]` (it also handles the archived challenge's own Next card — `/challenge/4` points at 5, not 1, which a naive `indexOf` on the visible order would have gotten wrong). Unlock dates of the other challenges are unchanged.
+- Direct `/challenge/4` still serves (200, playable once unlocked — Dec 16 has passed) and the tester route `/richard/richard` still lists all 11 in its dropdown (it reads `CHALLENGES` directly, not the visible order). Past attempts on ch4 already in localStorage history are untouched.
+- Count copy fixed: the site now has ten visible challenges — `src/app/layout.tsx` metadata ("Ten voice-agent advent challenges, Dec 13–23"), `src/app/page.tsx` completion copy ("You've completed all ten challenges!", "all ten challenges complete!"). The tester page's "all eleven challenges" comment stays — the tester really does have all eleven.
+
+### 2. Pre-warm the session during the countdown
+- Root cause was as diagnosed: POST /api/session (browser → Vercel → Google `interactions.create`, then the token back) only happened AFTER the 5-second countdown ended, and then the WebRTC handshake added more dead time.
+- `DaySession` now extracts the call into `createSession()` and fires it in `beginCountdown` the moment Start is tapped, in parallel with mic acquisition and the countdown. `startSession` awaits the pre-warmed promise when the countdown ends; if the pre-warm failed it retries the call once (the old behavior) and surfaces the error the same way. The pre-warm is consumed once and cleared — an interaction is never reused for a second LiveSession. The timer still starts only on WebRTC connect (`onConnected`), no earlier.
+- Why an unconnected interaction costs nothing: no audio ever flows through it (billing is per audio minute), Duplex kills idle sessions after 60s of inactivity, and the ephemeral token expires in ~30 min. The only cost of a pre-warm that never connects is a server-side record that expires on its own. (A denied mic can now leave such an inert interaction behind — the mic-denied screen still correctly says no session is running and no timer is ticking.)
+
+### 3. The character greets first
+- Root cause was as diagnosed: nothing was ever sent to the model on connect, so the model waited for the user to speak first — even though the system prompt already tells every character to greet first (`buildSystemPrompt` appends the instruction). Duplex only generates in response to input, so the instruction alone can't make it speak.
+- Fix: `LiveSession` sends one text trigger on first connect — `session.send("Please greet me in character to start our conversation.")` (`GREETING_TRIGGER`, exported from `src/lib/live-client.ts`). Verified against the installed SDK: `InteractionBaseConnection.send(string)` sends `{ event_type: "input", content: [{ type: "text", text }] }` (`node_modules/@google/genai/dist/index.mjs`, `send()` implementation) and the Interactions API's `ClientEvent` union includes that `input` event. Sent once, on first connect only (`onFirstConnect()` — extracted as its own method so the once-only gating is unit-testable); reconnects skip it. A failed greeting is swallowed — the player can still speak first and the model responds as before.
+- The greeting's transcript appears like any other model turn (the existing `output.transcript.*` handling). If the server ever echoes the trigger text itself as a user turn, `DaySession` filters that exact string out of the displayed transcript.
+- Scoring impact: the greeting is not a tool call and counts toward no win. For Ho Dear (day 3) the greeting's "ho"s DO count toward the live ho% and the final score — that's correct, it's Santa speaking (`scoreHoDear` counts model turns only, so the trigger text itself never counts). For the Grinch (day 6) the greeting is one of his utterances and counts in the cheerfulness % like any other. For judged days it's part of the transcript the judge sees.
+- Evaluated and REJECTED: a pre-recorded canned greeting. Live voices are not available in the TTS API, so a canned clip would use a different voice — the first line would sound like a different Santa. Not built.
+
+### 4. Incidental fix found while verifying: empty attempts no longer pollute the histograms
+- The pre-warm test (intercepted `/api/session` success, fake token) failed the connect with an empty transcript — and `computeResult` recorded a 0.0% Ho Dear score for it. An empty transcript scores 0 "ho" words out of 0, which would have shown up as a fake best score in the histogram. Same shape for any challenge whose connection fails before anyone speaks.
+- `recordScore` in `DaySession` now returns early when the transcript is empty AND there are no tool calls — an attempt that never got going has no score worth recording. A real attempt where the player talks but scores 0 (e.g. VC Santa writes no check) still records, because the transcript is non-empty.
+
+### Verification (local only)
+- `npm run build` passes (TypeScript clean).
+- Greeting unit tests (`/tmp/test-greeting.mjs`, node type-strips the .ts import): **6/6 pass** — `onFirstConnect` sends the trigger exactly once and fires `onConnected` exactly once (second call is a no-op); `sendGreeting` with no session doesn't throw; a rejecting `send` is swallowed; the trigger asks the character to greet.
+- Playwright tests (`/tmp/test-hide-prewarm.mjs`, local prod server, key forced off): **17/17 pass** — landing with 1–3 complete lands on 5 (Mall Santa teaser) with no cookie text anywhere; `/challenge/3` Next card is "Belligerent Mall Santa" linking to `/challenge/5`; `/challenge/4` returns 200 with the cookie teaser; tester dropdown lists all 11 including ch4; pre-warm success (intercepted `/api/session`): the call happens while the countdown is showing and stays exactly 1 after skipping (no fallback); pre-warm failure (key off): called during the countdown, fallback retried once at countdown end (2 calls total), error surfaced the same way; completion copy says "all ten challenges" with no "eleven" anywhere. Screenshots: `hide-landing-on-5.png`, `hide-ch3-next-card.png`, `hide-tester-view.png`.
+- NOT verified: whether Santa actually speaks first on a real connection, and how much faster the first word arrives — that needs a live mic + the real key, i.e. Richard's ears (ideally via the tester view). The greeting trigger was verified at the SDK level (send shape) and the once-only gating at the unit level, but not against Google's servers. The pre-warm was verified at the HTTP level (call timing/count), not as a real interaction creation.
+- NOT pushed, NOT deployed — staged locally per the build-locally rule.
+
+## Files for the next push (this build)
+
+No new files. Changed: `src/lib/challenges.ts` (`hidden` flag + day 4), `src/lib/history.ts` (`visibleChallengeOrder`, `nextVisibleDay`), `src/components/DaySession.tsx` (pre-warm, greeting-trigger filter, empty-attempt guard), `src/lib/live-client.ts` (`GREETING_TRIGGER`, `sendGreeting`, `onFirstConnect`), `src/app/challenge/[n]/page.tsx` (next-visible navigation), `src/app/page.tsx` + `src/app/layout.tsx` ("ten" copy), `BUILD_NOTES.md`. (Plus the unpushed files from the two histogram builds listed above.)
+
+## Dec 18, 2026 — reorder: Rehabilitation first, Character Assassination second
+
+Richard's direction: the two list challenges open the game; Fire Santa moves to seventh. Three-way rotation, all in `src/lib/challenges.ts` (day + date fields swapped, array reordered): Rehabilitation 2→1 (Dec 13), Character Assassination 7→2 (Dec 14), Fire Santa 1→7 (Dec 19). Unlock dates move with the challenges (`unlockDateFor` reads the `date` field). Historical notes above still refer to the old numbers — they are accurate as history.
+
+This was NOT a pure data change: four places keyed behavior on day numbers and had to move with the challenges:
+
+- `src/components/DaySession.tsx` `computeResult` (tool_win): the win tool and the win/lose story were keyed on `day.day === 1/2/10`. They are now keyed on the challenge's own tool (`day.tools[0]?.name` — each tool_win challenge has exactly one tool). A naive number swap would have made Rehabilitation check for `fire_santa` and Fire Santa check for `move_to_naughty_list`.
+- `src/components/ChallengeView.tsx`: the rehab-counts fetch gate (`day.day !== 2` → `!== 1`) and the score-histograms skip (`day.day === 2` → `=== 1`); the per-hero naughty counts on the Nice list (`day.day === 7` → `=== 2`).
+- `src/components/ScoreHistogram.tsx`: the binary-challenge list (`1 || 4 || 9 || 10` → `7 || 4 || 9 || 10` — Fire Santa is the binary one now).
+- Unaffected (verified by grep): judge route (days 5/6/9/11), session route (day 4 cookie), day-3 live ho%, day-5/11 score labels, day-8 dollar buckets, tools route (name-based recording).
+
+Caveat: attempt history in `localStorage` and histogram keys are day numbers, so past attempts recorded under the old numbers now show under the new challenge names (e.g. an old Fire Santa attempt appears under Rehabilitation). Production histogram counts are all zero anyway (no KV store yet), so nothing real is lost there.
+
+Greetings added with the reorder (opening lines in the system prompts): Rehabilitation — "Ho ho ho! I hear you've got a question about the nice list."; Character Assassination — "Ho ho ho! I hear you've got a question about the naughty list."
+
+Verification (local only): `npm run build` passes. Headless browser (`/tmp/verify-reorder.mjs`): /challenge/1 shows Rehabilitation with Next "Character Assassination" and the nice-list greeting in the served prompt; /challenge/2 shows Character Assassination with Next "Ho Dear" and the naughty-list greeting; /challenge/7 shows Fire Santa with Next "VC Santa". NOT pushed, NOT deployed — staged locally per the build-locally rule.
+
+## Files for the next push (this build, cumulative since 788f5786)
+
+No new files. Changed since the last push: `src/lib/challenges.ts` (reorder, greetings for days 1/2/6/8/9, `hidden` on days 4 and 10), `src/components/DaySession.tsx` (win detection keyed on tool), `src/components/ChallengeView.tsx` (button above lists, day-number gates), `src/components/ScoreHistogram.tsx` (binary list), `src/app/page.tsx` + `src/app/layout.tsx` ("nine" copy), `src/lib/live-client.ts` (greet-first), `src/lib/history.ts` (visible order), `src/app/challenge/[n]/page.tsx` (next-visible nav), `BUILD_NOTES.md`.
+
+## Dec 18, 2026 — Grinch greeting quips, randomly selected
+
+The Grinch now has a list of opening quips instead of one fixed line (Richard's dictation, riffed mid-thought): the Whos-singing line, the "hobby like abusing dogs" line, the "Max, you gotta stop letting these nincompoops in!" line, and the "Mount Zorn" busybodies line ("Mount Zorn" is his wording, kept verbatim). The earlier fixed Grinch line is quip #1.
+
+Mechanism (so the prompt doesn't get cluttered): `ChallengeDay` has an optional `greetings?: string[]` field. `buildSystemPrompt` picks ONE at random at session creation and appends `Open the conversation with this exact line: "<picked>"` — the model only ever sees the one line. Challenges without a list keep their fixed line inside `systemPrompt` (VC Santa, Evil Genie, High Elf, Rehabilitation, Character Assassination).
+
+Verification (local only): `npm run build` passes. Unit test (`/tmp/test-grinch-quips.mjs`): 40 picks of `buildSystemPrompt` for day 6 produced all 4 distinct lines, exactly one opening-line instruction per prompt, no other quip leaking in; day 1 still carries its fixed nice-list greeting. NOT pushed, NOT deployed — staged locally per the build-locally rule.

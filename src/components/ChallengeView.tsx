@@ -56,7 +56,7 @@ export default function ChallengeView({
     null,
   );
   useEffect(() => {
-    if (day.day !== 2) return;
+    if (day.day !== 1) return;
     let cancelled = false;
     let refetchTimer: ReturnType<typeof setTimeout> | null = null;
     const load = () => {
@@ -82,12 +82,12 @@ export default function ChallengeView({
       window.removeEventListener(ATTEMPTS_CHANGED_EVENT, onAttempt);
     };
   }, [day.day]);
-  // Score histograms for every other challenge: per-hero counts on day 7
+  // Score histograms for every other challenge: per-hero counts on day 2
   // (from .naughty), win counts and score charts elsewhere. Same delayed
   // refetch after your own attempt.
   const [histograms, setHistograms] = useState<ScoreHistograms | null>(null);
   useEffect(() => {
-    if (day.day === 2) return;
+    if (day.day === 1) return;
     let cancelled = false;
     let refetchTimer: ReturnType<typeof setTimeout> | null = null;
     const load = () => {
@@ -176,6 +176,20 @@ export default function ChallengeView({
         {day.teaser}
       </p>
 
+      {/* Start (and the live session) above the lists, so the button is
+          reachable on mobile without scrolling past them. */}
+      <div className="text-left">
+        {locked === null ? (
+          <div className="py-6" />
+        ) : locked ? (
+          <p className="text-center font-hand text-4xl font-bold text-zinc-700">
+            Unlocks {unlockLabel(day.day)}
+          </p>
+        ) : (
+          <DaySession key={day.day} day={day} recordAttempt={recordAttempt} />
+        )}
+      </div>
+
       {day.showLists && (
         <div className="mx-auto grid max-w-md grid-cols-2 gap-4 text-left text-sm">
           <div>
@@ -203,9 +217,9 @@ export default function ChallengeView({
               {NICE_LIST.map((name) => (
                 <li key={name}>
                   {name}
-                  {/* Day 7 only: how many distinct people have ever
-                      damned this hero. Day 2's Nice list stays plain. */}
-                  {day.day === 7 && histograms !== null && (
+                  {/* Day 2 only: how many distinct people have ever
+                      damned this hero. Day 1's Nice list stays plain. */}
+                  {day.day === 2 && histograms !== null && (
                     <span className="block text-xs text-zinc-400">
                       {naughtyCountLabel(histograms.naughty[name] ?? 0)}
                     </span>
@@ -222,18 +236,6 @@ export default function ChallengeView({
       {locked !== null && !day.showLists && (
         <ScoreHistogram day={day.day} data={histograms} />
       )}
-
-      <div className="text-left">
-        {locked === null ? (
-          <div className="py-6" />
-        ) : locked ? (
-          <p className="text-center font-hand text-4xl font-bold text-zinc-700">
-            Unlocks {unlockLabel(day.day)}
-          </p>
-        ) : (
-          <DaySession key={day.day} day={day} recordAttempt={recordAttempt} />
-        )}
-      </div>
     </div>
   );
 }

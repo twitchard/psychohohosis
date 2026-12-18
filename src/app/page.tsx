@@ -61,7 +61,7 @@ export default function HomePage() {
       ) : (
         <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-6 text-center">
           <h1 className="text-3xl font-extrabold tracking-tight">
-            You&apos;ve completed all eleven challenges!
+            You&apos;ve completed all four challenges!
           </h1>
           <p className="mt-2 text-zinc-700">
             Every challenge is done. Relive a favorite below — or run one
@@ -96,7 +96,7 @@ export default function HomePage() {
       {current && currentCompleted && nextDay === null && (
         <section className="mt-8 rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-center">
           <h2 className="text-xl font-bold">
-            That was the last one — all eleven challenges complete!
+            That was the last one — all four challenges complete!
           </h2>
           <p className="mt-1 text-zinc-700">
             Your results are below. Replay any challenge to beat your score.

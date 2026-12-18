@@ -3,8 +3,8 @@
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CHALLENGES, getChallenge } from "@/lib/challenges";
-import { isUnlocked, unlockLabel } from "@/lib/history";
+import { getChallenge } from "@/lib/challenges";
+import { isUnlocked, nextVisibleDay, unlockLabel } from "@/lib/history";
 import ChallengeView from "@/components/ChallengeView";
 
 /** One challenge, with a Next challenge step below it. The lock is
@@ -19,9 +19,9 @@ export default function ChallengePage({
   const dayNum = Number(n);
   const day = getChallenge(dayNum);
 
-  const order = CHALLENGES.map((c) => c.day).sort((a, b) => a - b);
-  const nextDay =
-    day !== undefined ? (order[order.indexOf(dayNum) + 1] ?? null) : null;
+  // Next visible challenge in sequence order — hidden (archived)
+  // challenges are skipped, so challenge 3's Next goes to 5, not 4.
+  const nextDay = day !== undefined ? nextVisibleDay(dayNum) : null;
   const next = nextDay !== null ? getChallenge(nextDay) : undefined;
 
   const [nextLocked, setNextLocked] = useState<boolean | null>(null);

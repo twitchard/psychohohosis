@@ -11,7 +11,7 @@ const hand = Caveat({
 export const metadata: Metadata = {
   title: "Psychohohosis",
   description:
-    "Eleven voice-agent advent challenges, Dec 13–23. Talk your way past Santa, the Grinch, Frosty, and friends — powered by Gemini Live Duplex.",
+    "Four voice-agent advent challenges, Dec 13–23. Talk your way past Santa, the Grinch, Frosty, and friends — powered by Gemini Live Duplex.",
 };
 
 /** The wordmark: psycHoHoHo!sis, with the Ho Ho Ho as a red/green splash. */

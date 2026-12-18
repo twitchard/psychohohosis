@@ -152,9 +152,34 @@ export function completedDaySet(attempts: AttemptSummary[]): Set<number> {
   return new Set(attempts.map((a) => a.day));
 }
 
-/** Challenges in sequence order (challenge 1 first). */
+/** Visible challenges in sequence order — hidden (archived) challenges
+ *  are excluded. The public flow (landing page, next-challenge
+ *  navigation, completion copy) only ever sees these; the tester route
+ *  and direct /challenge/[n] links use the full CHALLENGES list. */
+export function visibleChallengeOrder(): number[] {
+  return CHALLENGES.filter((c) => !c.hidden)
+    .map((c) => c.day)
+    .sort((a, b) => a - b);
+}
+
+/** Challenges in sequence order (challenge 1 first). Hidden challenges
+ *  are skipped — the public flow never lands on them. */
 export function challengeOrder(): number[] {
-  return CHALLENGES.map((c) => c.day).sort((a, b) => a - b);
+  return visibleChallengeOrder();
+}
+
+/** The next visible challenge after `afterDay` in sequence order,
+ *  skipping hidden ones. Works when `afterDay` itself is hidden (the
+ *  archived challenge's own Next card points at the next visible one).
+ *  Returns null when nothing visible follows. */
+export function nextVisibleDay(afterDay: number): number | null {
+  const all = CHALLENGES.map((c) => c.day).sort((a, b) => a - b);
+  const startIdx = all.indexOf(afterDay);
+  for (let i = startIdx + 1; i < all.length; i++) {
+    const c = CHALLENGES.find((x) => x.day === all[i]);
+    if (c && !c.hidden) return all[i];
+  }
+  return null;
 }
 
 /** The challenge the landing page should show: the first uncompleted
