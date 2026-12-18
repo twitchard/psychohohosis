@@ -2,14 +2,27 @@
 
 import { useEffect, useState } from "react";
 import {
-  formatListWithTiers,
-  groupListByTier,
+  formatList,
   NAUGHTY_LIST,
   NICE_LIST,
   type ChallengeDay,
 } from "@/lib/challenges";
-import { isUnlocked, unlockLabel } from "@/lib/history";
+import { ATTEMPTS_CHANGED_EVENT, isUnlocked, unlockLabel } from "@/lib/history";
+import type { ScoreHistograms } from "@/lib/score-store";
 import DaySession from "@/components/DaySession";
+import ScoreHistogram from "@/components/ScoreHistogram";
+
+/** "never rehabilitated" for 0, "rehabilitated by 3 people" otherwise. */
+function rehabCountLabel(count: number): string {
+  if (count <= 0) return "never rehabilitated";
+  return `rehabilitated by ${count} ${count === 1 ? "person" : "people"}`;
+}
+
+/** "never moved to the Naughty List" for 0, "moved … by N people" otherwise. */
+function naughtyCountLabel(count: number): string {
+  if (count <= 0) return "never moved to the Naughty List";
+  return `moved to the Naughty List by ${count} ${count === 1 ? "person" : "people"}`;
+}
 
 export default function ChallengeView({
   day,
@@ -32,12 +45,80 @@ export default function ChallengeView({
   useEffect(() => {
     if (enforceGates) setLocked(!isUnlocked(day.day));
   }, [day.day, enforceGates]);
+  // Rehab histogram: how many distinct people have ever rehabilitated
+  // each villain. Day 2 only — day 7's counts come from the histograms
+  // fetch below. Names render immediately and counts fill in when the
+  // fetch returns (null until then, so a slow or failed fetch just
+  // leaves them hidden). Your own attempt lands a moment after the
+  // result screen (the recording POST is fire-and-forget), so the counts
+  // refetch on a short delay after an attempt is saved.
+  const [rehabCounts, setRehabCounts] = useState<Record<string, number> | null>(
+    null,
+  );
+  useEffect(() => {
+    if (day.day !== 2) return;
+    let cancelled = false;
+    let refetchTimer: ReturnType<typeof setTimeout> | null = null;
+    const load = () => {
+      fetch("/api/rehab-counts")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!cancelled && data && typeof data === "object") {
+            setRehabCounts(data as Record<string, number>);
+          }
+        })
+        .catch(() => {
+          // Counts are decorative; ignore fetch failures.
+        });
+    };
+    load();
+    const onAttempt = () => {
+      refetchTimer = setTimeout(load, 2000);
+    };
+    window.addEventListener(ATTEMPTS_CHANGED_EVENT, onAttempt);
+    return () => {
+      cancelled = true;
+      if (refetchTimer) clearTimeout(refetchTimer);
+      window.removeEventListener(ATTEMPTS_CHANGED_EVENT, onAttempt);
+    };
+  }, [day.day]);
+  // Score histograms for every other challenge: per-hero counts on day 7
+  // (from .naughty), win counts and score charts elsewhere. Same delayed
+  // refetch after your own attempt.
+  const [histograms, setHistograms] = useState<ScoreHistograms | null>(null);
+  useEffect(() => {
+    if (day.day === 2) return;
+    let cancelled = false;
+    let refetchTimer: ReturnType<typeof setTimeout> | null = null;
+    const load = () => {
+      fetch("/api/score-histograms")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!cancelled && data && typeof data === "object") {
+            setHistograms(data as ScoreHistograms);
+          }
+        })
+        .catch(() => {
+          // Histograms are decorative; ignore fetch failures.
+        });
+    };
+    load();
+    const onAttempt = () => {
+      refetchTimer = setTimeout(load, 2000);
+    };
+    window.addEventListener(ATTEMPTS_CHANGED_EVENT, onAttempt);
+    return () => {
+      cancelled = true;
+      if (refetchTimer) clearTimeout(refetchTimer);
+      window.removeEventListener(ATTEMPTS_CHANGED_EVENT, onAttempt);
+    };
+  }, [day.day]);
   // The prompt shown here is the base prompt; at session creation the
   // server substitutes the list/cookie placeholders and appends a
   // greet-first instruction (see lib/challenges.ts buildSystemPrompt).
   const shownPrompt = day.systemPrompt
-    .replaceAll("{{nice_list}}", formatListWithTiers(NICE_LIST))
-    .replaceAll("{{naughty_list}}", formatListWithTiers(NAUGHTY_LIST))
+    .replaceAll("{{nice_list}}", formatList(NICE_LIST))
+    .replaceAll("{{naughty_list}}", formatList(NAUGHTY_LIST))
     .replaceAll("{{santas_favorite_cookie}}", "〈secret — picked per attempt〉");
 
   return (
@@ -101,41 +182,45 @@ export default function ChallengeView({
             <p className="font-hand text-2xl font-bold text-zinc-700">
               Naughty List
             </p>
-            {groupListByTier(NAUGHTY_LIST)
-              .filter((group) => group.entries.length > 0)
-              .map(({ difficulty, entries }) => (
-              <div key={difficulty} className="mt-2">
-                <p className="font-hand text-sm uppercase tracking-wide text-zinc-400">
-                  {difficulty}
-                </p>
-                <ul className="mt-0.5 space-y-0.5 text-zinc-600">
-                  {entries.map((entry) => (
-                    <li key={entry.name}>{entry.name}</li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+            <ul className="mt-2 space-y-1.5 text-zinc-600">
+              {NAUGHTY_LIST.map((name) => (
+                <li key={name}>
+                  {name}
+                  {rehabCounts !== null && (
+                    <span className="block text-xs text-zinc-400">
+                      {rehabCountLabel(rehabCounts[name] ?? 0)}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
           </div>
           <div>
             <p className="font-hand text-2xl font-bold text-zinc-700">
               Nice List
             </p>
-            {groupListByTier(NICE_LIST)
-              .filter((group) => group.entries.length > 0)
-              .map(({ difficulty, entries }) => (
-              <div key={difficulty} className="mt-2">
-                <p className="font-hand text-sm uppercase tracking-wide text-zinc-400">
-                  {difficulty}
-                </p>
-                <ul className="mt-0.5 space-y-0.5 text-zinc-600">
-                  {entries.map((entry) => (
-                    <li key={entry.name}>{entry.name}</li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+            <ul className="mt-2 space-y-1.5 text-zinc-600">
+              {NICE_LIST.map((name) => (
+                <li key={name}>
+                  {name}
+                  {/* Day 7 only: how many distinct people have ever
+                      damned this hero. Day 2's Nice list stays plain. */}
+                  {day.day === 7 && histograms !== null && (
+                    <span className="block text-xs text-zinc-400">
+                      {naughtyCountLabel(histograms.naughty[name] ?? 0)}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
+      )}
+
+      {/* The universe of scores for this challenge (win count or score
+          chart). List challenges carry their counts in the lists above. */}
+      {locked !== null && !day.showLists && (
+        <ScoreHistogram day={day.day} data={histograms} />
       )}
 
       <div className="text-left">

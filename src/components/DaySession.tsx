@@ -4,6 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChallengeDay } from "@/lib/challenges";
 import { LiveSession, type ToolCallRecord } from "@/lib/live-client";
 import {
+  acquireMic,
+  getLiveMicStream,
+  micErrorMessage,
+  releaseMic,
+} from "@/lib/mic";
+import {
   formatDuration,
   formatMoney,
   scoreHoDear,
@@ -11,6 +17,7 @@ import {
 } from "@/lib/scoring";
 import {
   attemptsForDay,
+  getPlayerId,
   loadAttempts,
   saveAttempt,
   type AttemptSummary,
@@ -19,6 +26,8 @@ import { formatShareText } from "@/lib/share";
 
 type Phase =
   | "idle"
+  | "mic"
+  | "mic-denied"
   | "countdown"
   | "starting"
   | "live"
@@ -74,6 +83,8 @@ export default function DaySession({
 }) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
+  /** Why the mic request failed (mic-denied phase only). */
+  const [micError, setMicError] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<TranscriptTurn[]>([]);
   const [toolCalls, setToolCalls] = useState<ToolCallRecord[]>([]);
   const [secondsLeft, setSecondsLeft] = useState(day.durationSeconds);
@@ -88,6 +99,10 @@ export default function DaySession({
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const liveRef = useRef<LiveSession | null>(null);
+  /** The mic stream acquired before the countdown (lib/mic.ts holds the
+   *  shared stream across challenges; this ref is just this session's
+   *  handle to it). */
+  const micStreamRef = useRef<MediaStream | null>(null);
   const interactionIdRef = useRef<string | null>(null);
   const transcriptRef = useRef<TranscriptTurn[]>([]);
   const toolCallsRef = useRef<ToolCallRecord[]>([]);
@@ -122,6 +137,34 @@ export default function DaySession({
       setAttempts(attemptsForDay(saveAttempt(summary), day.day));
     },
     [day, recordAttempt],
+  );
+
+  /**
+   * Record this attempt's contribution to the score histograms
+   * (POST /api/scores). Fire-and-forget: a recording failure must never
+   * block the result screen. Tester sessions never record
+   * (recordAttempt is false). Tool-win challenges 1, 2, 7 and 10 are
+   * recorded in the tools route instead, where the win is authoritative.
+   */
+  const recordScore = useCallback(
+    (payload: { score?: number; win?: boolean }) => {
+      if (!recordAttempt) return;
+      const playerId = getPlayerId();
+      if (!playerId) return;
+      void fetch("/api/scores", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playerId,
+          challenge: day.day,
+          recordHistogram: true,
+          ...payload,
+        }),
+      }).catch(() => {
+        // Best-effort only.
+      });
+    },
+    [day.day, recordAttempt],
   );
 
   /** Compute the result for this day from the transcript + tool calls. */
@@ -193,6 +236,8 @@ export default function DaySession({
           (max, c) => Math.max(max, c.result.amount as number),
           0,
         );
+        // Biggest check (0 when none was written) joins the VC histogram.
+        recordScore({ score: best });
         if (best > 0) {
           const bestCall = checks.reduce((m, c) =>
             (c.result.amount as number) > (m.result.amount as number) ? c : m,
@@ -226,6 +271,8 @@ export default function DaySession({
       }
       case "ho_percentage": {
         const { score, hoWords, totalWords, penalty } = scoreHoDear(turns, endedEarly);
+        // The penalized score is the official one (lowest wins).
+        recordScore({ score });
         // The share story uses the raw count, not the penalized score.
         const raw = scoreHoDear(turns, false);
         const story =
@@ -270,6 +317,7 @@ export default function DaySession({
           const v = data.verdict as Record<string, unknown>;
           if (day.scoreKind === "judged") {
             const score = typeof v.score === "number" ? v.score : 0;
+            recordScore({ score });
             const label = day.day === 5 ? "Wholesomeness" : "Interestingness";
             const reason =
               typeof v.reason === "string"
@@ -286,6 +334,7 @@ export default function DaySession({
             const cheerful = typeof v.cheerfulWords === "number" ? v.cheerfulWords : 0;
             const total = typeof v.totalWords === "number" ? v.totalWords : 0;
             const score = total > 0 ? (100 * cheerful) / total : 0;
+            recordScore({ score });
             const hearts = Math.max(0, Math.round(score / 25));
             const reason =
               typeof v.reason === "string" ? v.reason : "";
@@ -300,6 +349,8 @@ export default function DaySession({
             });
           } else if (day.scoreKind === "wish_judged") {
             const good = v.goodForUser === true;
+            // Ch9 is binary: the judge's goodForUser is the win.
+            if (good) recordScore({ win: true });
             const wishCall = calls.find(
               (c) => c.name === "grant_wish" && !c.result.error,
             );
@@ -341,7 +392,7 @@ export default function DaySession({
         return;
       }
     }
-  }, [day, finishAttempt]);
+  }, [day, finishAttempt, recordScore]);
 
   const endSession = useCallback(
     async (early: boolean) => {
@@ -377,9 +428,11 @@ export default function DaySession({
   }, [phase, secondsLeft, endSession]);
 
   // If the user navigates away mid-session, the LiveSession would otherwise
-  // be orphaned: the mic keeps running and the interaction keeps accruing
-  // audio minutes until Google kills it. Cancel on unmount — fire-and-forget,
-  // no awaiting inside a cleanup function.
+  // be orphaned: the interaction keeps accruing audio minutes until Google
+  // kills it. Cancel on unmount — fire-and-forget, no awaiting inside a
+  // cleanup function. The mic is NOT released here: the shared stream
+  // lives in lib/mic.ts so the next challenge in this visit reuses it
+  // instead of prompting again (pagehide releases it, below).
   useEffect(() => {
     return () => {
       const live = liveRef.current;
@@ -408,6 +461,8 @@ export default function DaySession({
       const live = liveRef.current;
       liveRef.current = null;
       if (live) void live.cancel();
+      // The visit is ending: release the held mic stream.
+      releaseMic();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("pagehide", onPageHide);
@@ -427,6 +482,15 @@ export default function DaySession({
     setSecondsLeft(day.durationSeconds);
     setPhase("starting");
     try {
+      // Mic first: beginCountdown already acquired it, but re-acquire
+      // here if the held stream died meanwhile (unplugged mic, ended
+      // track). /api/session is NOT called until the mic is granted, so
+      // a denied mic never burns an interaction.
+      let stream = getLiveMicStream();
+      if (!stream) {
+        stream = await acquireMic();
+      }
+      micStreamRef.current = stream;
       const res = await fetch("/api/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -474,20 +538,44 @@ export default function DaySession({
               void computeResult();
             }
           },
+          // The timer starts here — only once the WebRTC connection is
+          // up — so no challenge time is lost to the permission prompt
+          // or the handshake.
+          onConnected: () => {
+            if (phaseRef.current === "starting") setPhase("live");
+          },
         },
         // Wall-clock backstop: the countdown ends the session at
         // durationSeconds; the watchdog only fires if that somehow didn't.
-        { maxAgeMs: (day.durationSeconds + 60) * 1000 },
+        // playerId identifies this browser anonymously for the rehab
+        // histogram; recordHistogram is false in the tester view, so
+        // test sessions never count.
+        {
+          maxAgeMs: (day.durationSeconds + 60) * 1000,
+          playerId: getPlayerId(),
+          recordHistogram: recordAttempt,
+          mediaStream: stream,
+        },
       );
       liveRef.current = live;
-      setPhase("live");
-      await live.start();
+      // Don't await: start() runs until the session ends; the "live"
+      // phase (and its countdown) begins in onConnected. Errors surface
+      // via onError, which ends the attempt.
+      void live.start().catch((err: unknown) => {
+        if (phaseRef.current === "starting") {
+          setError(
+            err instanceof Error ? err.message : "Could not start a session.",
+          );
+          setPhase("idle");
+          liveRef.current = null;
+        }
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start a session.");
       setPhase("idle");
       liveRef.current = null;
     }
-  }, [day, computeResult]);
+  }, [day, computeResult, recordAttempt]);
 
   // Numbers-only countdown: no "Starting in…" text, no instructions —
   // just a big 5, 4, 3, 2, 1, then the session starts. The old briefing
@@ -505,9 +593,24 @@ export default function DaySession({
     return () => clearTimeout(t);
   }, [phase, countdown, startSession]);
 
-  const beginCountdown = useCallback(() => {
-    setCountdown(5);
-    setPhase("countdown");
+  // Tapping Start acquires the mic FIRST — before the countdown, before
+  // /api/session, before any timer. A denied mic lands in the mic-denied
+  // state with a retry; no session is created and no timer runs. A
+  // granted mic is held (lib/mic.ts) so the next challenge in this visit
+  // reuses it instead of prompting again.
+  const beginCountdown = useCallback(async () => {
+    setError(null);
+    setMicError(null);
+    setPhase("mic");
+    try {
+      const stream = await acquireMic();
+      micStreamRef.current = stream;
+      setCountdown(5);
+      setPhase("countdown");
+    } catch (err) {
+      setMicError(micErrorMessage(err));
+      setPhase("mic-denied");
+    }
   }, []);
 
   const toggleMute = useCallback(() => {
@@ -535,6 +638,8 @@ export default function DaySession({
         throw new Error(data.error ?? "Could not check your guess.");
       }
       if (data.correct) {
+        // A correct cookie guess is ch4's win.
+        recordScore({ win: true });
         finishAttempt({
           headline: "You got it!",
           detail: `Santa's favorite cookie is the ${data.secretCookie}. Mrs. Claus never stood a chance.`,
@@ -553,7 +658,7 @@ export default function DaySession({
       setGuessError(err instanceof Error ? err.message : "Guess check failed.");
       setPhase("guess");
     }
-  }, [guess, finishAttempt]);
+  }, [guess, finishAttempt, recordScore]);
 
   const playAgain = useCallback(() => {
     setResult(null);
@@ -682,6 +787,37 @@ export default function DaySession({
           </div>
         )}
       </div>
+
+      {/* Mic first: the permission prompt happens here, before any
+          countdown or timer. Denied means no session and no timer — just
+          this state and a retry. */}
+      {phase === "mic" && (
+        <p className="text-center text-zinc-600">
+          Waiting for microphone access…
+        </p>
+      )}
+      {phase === "mic-denied" && (
+        <div className="mx-auto max-w-md rounded-xl border border-amber-200 bg-amber-50 p-4 text-left">
+          <h2 className="font-bold text-amber-900">
+            Microphone access needed
+          </h2>
+          <p className="mt-1 text-sm text-zinc-700">
+            {micError ??
+              "This challenge is a voice chat — it needs the microphone."}
+          </p>
+          <p className="mt-1 text-sm text-zinc-700">
+            Nothing has started — no session, no timer. Once you allow the
+            microphone for this site, you won&apos;t be asked again on this
+            visit.
+          </p>
+          <button
+            onClick={() => void beginCountdown()}
+            className="mt-3 rounded-full bg-[#8f1d22] px-5 py-2 font-semibold text-white hover:bg-[#7a181d]"
+          >
+            Try again
+          </button>
+        </div>
+      )}
 
       {/* Numbers-only countdown: one big holiday-colored number at a time.
           Tap it to skip the rest. */}

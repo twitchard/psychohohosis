@@ -6,13 +6,20 @@
 // the "events" RTCDataChannel via the @google/genai SDK.
 //
 // Flow (per Google's Live Interactions docs, v1beta):
-//   getUserMedia -> GoogleGenAI({ apiKey: authToken, apiVersion: "v1beta" })
+//   mic acquired by the caller first (lib/mic.ts — the timer must not
+//   start while the browser's permission prompt is on screen) ->
+//   GoogleGenAI({ apiKey: authToken, apiVersion: "v1beta" })
 //   -> ai.interactions.connect(id, { transport: new
 //      InteractionWebRTCTransport({ mediaStream, audioElement }) })
 //   -> for await (event of session.receive()) { ... }
 // Duplex has no mid-session text input turns and no output.interrupted
 // event; idle Duplex sessions terminate after 60s, so callers must always
 // complete() the session when the timer ends.
+//
+// The microphone stream is passed in and owned by the caller (lib/mic.ts):
+// this class never calls getUserMedia and never stops the mic tracks, so
+// the stream survives across challenges in one visit. Releasing it is the
+// caller's job (pagehide).
 
 import { GoogleGenAI, InteractionWebRTCTransport } from "@google/genai";
 import type { TranscriptTurn } from "./scoring";
@@ -37,6 +44,10 @@ export interface LiveSessionCallbacks {
   onReconnecting: () => void;
   /** The interaction completed on the server. */
   onCompleted: () => void;
+  /** Fired once, when the WebRTC connection is first established. The
+   *  caller starts the challenge countdown here — not before — so no
+   *  challenge time is lost to the permission prompt or the handshake. */
+  onConnected?: () => void;
 }
 
 interface PendingTranscript {
@@ -49,6 +60,16 @@ export interface LiveSessionOptions {
    *  after this many ms (challenge duration + grace). The React countdown
    *  should always end the session first; this only fires if it didn't. */
   maxAgeMs?: number;
+  /** Anonymous player id for the rehab histogram (see lib/history.ts
+   *  getPlayerId). Sent with tool calls so the server can record
+   *  rehabilitations per distinct player. */
+  playerId?: string;
+  /** False in the tester view: test sessions must never count in the
+   *  histogram. Defaults to true. */
+  recordHistogram?: boolean;
+  /** Pre-acquired microphone stream (see lib/mic.ts). The caller owns
+   *  it: this class never calls getUserMedia and never stops its tracks. */
+  mediaStream: MediaStream;
 }
 
 export class LiveSession {
@@ -57,37 +78,45 @@ export class LiveSession {
   private audioElement: HTMLAudioElement;
   private callbacks: LiveSessionCallbacks;
   private maxAgeMs: number | null;
+  private playerId: string;
+  private recordHistogram: boolean;
   private watchdogTimer: ReturnType<typeof setTimeout> | null = null;
-  private mediaStream: MediaStream | null = null;
+  /** The caller's mic stream — owned by lib/mic.ts, never stopped here. */
+  private mediaStream: MediaStream;
   private transport: InteractionWebRTCTransport | null = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private session: any = null;
   private stopped = false;
   private receiveTask: Promise<void> | null = null;
+  private connectedNotified = false;
 
   constructor(
     interactionId: string,
     authToken: string,
     audioElement: HTMLAudioElement,
     callbacks: LiveSessionCallbacks,
-    options: LiveSessionOptions = {},
+    options: LiveSessionOptions,
   ) {
     this.interactionId = interactionId;
     this.authToken = authToken;
     this.audioElement = audioElement;
     this.callbacks = callbacks;
     this.maxAgeMs = options.maxAgeMs ?? null;
+    this.playerId = options.playerId ?? "";
+    this.recordHistogram = options.recordHistogram ?? true;
+    this.mediaStream = options.mediaStream;
   }
 
   async start(): Promise<void> {
     pendingTranscripts.clear();
-    this.mediaStream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-    });
+    // The mic is acquired by the caller before start() — the permission
+    // prompt must never eat challenge time, and /api/session must not be
+    // called until the mic is granted. A missing stream is a caller bug.
+    if (!this.mediaStream) {
+      throw new Error(
+        "LiveSession needs a microphone stream — acquire the mic before starting.",
+      );
+    }
     this.transport = new InteractionWebRTCTransport({
       mediaStream: this.mediaStream,
       audioElement: this.audioElement,
@@ -172,10 +201,9 @@ export class LiveSession {
     } catch {
       // Ignore.
     }
-    if (this.mediaStream) {
-      for (const track of this.mediaStream.getTracks()) track.stop();
-      this.mediaStream = null;
-    }
+    // The mic tracks are NOT stopped here: the stream belongs to
+    // lib/mic.ts and is held across challenges in one visit. The caller
+    // releases it on pagehide.
   }
 
   private async runWithReconnect(): Promise<void> {
@@ -191,6 +219,12 @@ export class LiveSession {
           transport: this.transport as InteractionWebRTCTransport,
           api_version: "v1beta",
         });
+        // First connection only — reconnects must not restart the
+        // challenge timer, which keeps running while reconnecting.
+        if (!this.connectedNotified) {
+          this.connectedNotified = true;
+          this.callbacks.onConnected?.();
+        }
         try {
           for await (const event of this.session.receive()) {
             if (this.stopped && event.event_type !== "interaction.completed") {
@@ -293,7 +327,12 @@ export class LiveSession {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ interactionId: this.interactionId, arguments: args }),
+          body: JSON.stringify({
+            interactionId: this.interactionId,
+            arguments: args,
+            playerId: this.playerId,
+            recordHistogram: this.recordHistogram,
+          }),
         },
       );
       const data = await res.json().catch(() => ({}));

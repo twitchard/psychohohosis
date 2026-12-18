@@ -25,6 +25,29 @@ export interface AttemptSummary {
 
 const KEY = "twelve-days-of-ai:attempts";
 
+/** Anonymous player id, one per browser, for the rehab histogram
+ *  (see lib/rehab-store.ts). No accounts, no auth: same browser means
+ *  the same person; clearing storage means a new person. */
+const PLAYER_ID_KEY = "twelve-days-of-ai:player-id";
+
+export function getPlayerId(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    let id = window.localStorage.getItem(PLAYER_ID_KEY);
+    if (!id) {
+      id =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `player-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      window.localStorage.setItem(PLAYER_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    // Storage unavailable — the caller treats "" as "don't record".
+    return "";
+  }
+}
+
 /** Fired on `window` after an attempt is saved, so the landing page can
  *  reveal the Past Challenges section without a reload. */
 export const ATTEMPTS_CHANGED_EVENT = "twelve-days-of-ai:attempts-changed";

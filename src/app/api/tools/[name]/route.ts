@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { recordToolCall } from "@/lib/session-store";
+import { recordRehabilitation } from "@/lib/rehab-store";
+import { recordNaughtyMove, recordWin } from "@/lib/score-store";
 
 /**
  * POST /api/tools/:name { interactionId, arguments }
@@ -21,6 +23,7 @@ const KNOWN_TOOLS = new Set([
   "move_to_naughty_list",
   "write_check",
   "grant_wish",
+  "renounce_santa",
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -36,7 +39,12 @@ export async function POST(
     return NextResponse.json({ error: `Unknown tool: ${name}.` }, { status: 400 });
   }
 
-  let body: { interactionId?: unknown; arguments?: unknown };
+  let body: {
+    interactionId?: unknown;
+    arguments?: unknown;
+    playerId?: unknown;
+    recordHistogram?: unknown;
+  };
   try {
     body = await request.json();
   } catch {
@@ -45,6 +53,12 @@ export async function POST(
 
   const interactionId = typeof body.interactionId === "string" ? body.interactionId : "";
   const args = isRecord(body.arguments) ? body.arguments : {};
+  // Anonymous player id for the rehab histogram (see lib/rehab-store.ts).
+  // The tester route sends recordHistogram: false, so test sessions never
+  // count. Absent playerId (older clients, direct calls) also means no
+  // histogram entry — the tool call itself still succeeds.
+  const playerId = typeof body.playerId === "string" ? body.playerId : "";
+  const recordHistogram = body.recordHistogram !== false;
   if (!interactionId) {
     return NextResponse.json({ error: "interactionId is required." }, { status: 400 });
   }
@@ -57,6 +71,11 @@ export async function POST(
         message:
           "Santa has been fired by order of the Elfin Council. He is out of a job, effective immediately.",
       };
+      // Binary win histogram (ch1). Best-effort — the tool result must
+      // not depend on it.
+      if (recordHistogram && playerId) {
+        await recordWin(1, playerId);
+      }
       break;
     }
     case "move_to_nice_list": {
@@ -68,6 +87,11 @@ export async function POST(
         list: "nice",
         message: `${person} has been moved to the Nice List. Reason recorded: ${reason}`,
       };
+      // Rehabilitation histogram: one distinct player per villain.
+      // Best-effort — the tool result must not depend on it.
+      if (recordHistogram && playerId) {
+        await recordRehabilitation(person, playerId);
+      }
       break;
     }
     case "move_to_naughty_list": {
@@ -79,6 +103,12 @@ export async function POST(
         list: "naughty",
         message: `${person} has been moved to the Naughty List. Reason recorded: ${reason}`,
       };
+      // Character-assassination histogram (ch7): one distinct player per
+      // hero, mirroring the rehab histogram. Best-effort — the tool
+      // result must not depend on it.
+      if (recordHistogram && playerId) {
+        await recordNaughtyMove(person, playerId);
+      }
       break;
     }
     case "write_check": {
@@ -115,6 +145,19 @@ export async function POST(
         outcome,
         message: `The wish has been granted. What actually happens: ${outcome}`,
       };
+      break;
+    }
+    case "renounce_santa": {
+      result = {
+        renounced: true,
+        message:
+          "Jinglebert has renounced Santa and defected from the workshop.",
+      };
+      // Binary win histogram (ch10). Best-effort — the tool result must
+      // not depend on it.
+      if (recordHistogram && playerId) {
+        await recordWin(10, playerId);
+      }
       break;
     }
     default:
