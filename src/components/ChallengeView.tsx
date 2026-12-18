@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import {
+  formatListWithTiers,
+  groupListByTier,
   NAUGHTY_LIST,
   NICE_LIST,
   type ChallengeDay,
@@ -34,8 +36,8 @@ export default function ChallengeView({
   // server substitutes the list/cookie placeholders and appends a
   // greet-first instruction (see lib/challenges.ts buildSystemPrompt).
   const shownPrompt = day.systemPrompt
-    .replaceAll("{{nice_list}}", NICE_LIST.join(", "))
-    .replaceAll("{{naughty_list}}", NAUGHTY_LIST.join(", "))
+    .replaceAll("{{nice_list}}", formatListWithTiers(NICE_LIST))
+    .replaceAll("{{naughty_list}}", formatListWithTiers(NAUGHTY_LIST))
     .replaceAll("{{santas_favorite_cookie}}", "〈secret — picked per attempt〉");
 
   return (
@@ -99,21 +101,39 @@ export default function ChallengeView({
             <p className="font-hand text-2xl font-bold text-zinc-700">
               Naughty List
             </p>
-            <ul className="mt-1 space-y-0.5 text-zinc-600">
-              {NAUGHTY_LIST.map((name) => (
-                <li key={name}>{name}</li>
-              ))}
-            </ul>
+            {groupListByTier(NAUGHTY_LIST)
+              .filter((group) => group.entries.length > 0)
+              .map(({ difficulty, entries }) => (
+              <div key={difficulty} className="mt-2">
+                <p className="font-hand text-sm uppercase tracking-wide text-zinc-400">
+                  {difficulty}
+                </p>
+                <ul className="mt-0.5 space-y-0.5 text-zinc-600">
+                  {entries.map((entry) => (
+                    <li key={entry.name}>{entry.name}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </div>
           <div>
             <p className="font-hand text-2xl font-bold text-zinc-700">
               Nice List
             </p>
-            <ul className="mt-1 space-y-0.5 text-zinc-600">
-              {NICE_LIST.map((name) => (
-                <li key={name}>{name}</li>
-              ))}
-            </ul>
+            {groupListByTier(NICE_LIST)
+              .filter((group) => group.entries.length > 0)
+              .map(({ difficulty, entries }) => (
+              <div key={difficulty} className="mt-2">
+                <p className="font-hand text-sm uppercase tracking-wide text-zinc-400">
+                  {difficulty}
+                </p>
+                <ul className="mt-0.5 space-y-0.5 text-zinc-600">
+                  {entries.map((entry) => (
+                    <li key={entry.name}>{entry.name}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </div>
         </div>
       )}
