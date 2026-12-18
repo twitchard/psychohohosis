@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   formatList,
@@ -7,7 +8,12 @@ import {
   NICE_LIST,
   type ChallengeDay,
 } from "@/lib/challenges";
-import { ATTEMPTS_CHANGED_EVENT, isUnlocked, unlockLabel } from "@/lib/history";
+import {
+  ATTEMPTS_CHANGED_EVENT,
+  isUnlocked,
+  unlockLabel,
+  visibleChallengeOrder,
+} from "@/lib/history";
 import type { ScoreHistograms } from "@/lib/score-store";
 import DaySession from "@/components/DaySession";
 import ScoreHistogram from "@/components/ScoreHistogram";
@@ -121,6 +127,16 @@ export default function ChallengeView({
     .replaceAll("{{naughty_list}}", formatList(NAUGHTY_LIST))
     .replaceAll("{{santas_favorite_cookie}}", "〈secret — picked per attempt〉");
 
+  // Prev/next arrows, for everyone — not just the tester view. They step
+  // through the visible challenges; a locked target still shows its unlock
+  // date on its own page (same as the Next card after a win). First and
+  // last visible challenges get a spacer so the content stays centered.
+  const order = visibleChallengeOrder();
+  const orderIdx = order.indexOf(day.day);
+  const prevDay = orderIdx > 0 ? order[orderIdx - 1] : null;
+  const nextDay =
+    orderIdx >= 0 && orderIdx < order.length - 1 ? order[orderIdx + 1] : null;
+
   return (
     <div className="space-y-8 text-center">
       <div className="flex justify-end">
@@ -162,19 +178,70 @@ export default function ChallengeView({
         </details>
       </div>
 
-      {day.image && (
-        <figure className="mx-auto w-full max-w-sm">
-          <img
-            src={day.image}
-            alt={`${day.character} — ${day.title}`}
-            className="w-full mix-blend-multiply"
-          />
-        </figure>
-      )}
+      {/* Prev/next arrows flanking the face and teaser, for everyone. */}
+      <div className="flex items-center gap-1">
+        {prevDay !== null ? (
+          <Link
+            href={`/challenge/${prevDay}`}
+            aria-label="Previous challenge"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:bg-white hover:text-zinc-700"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-8 w-8"
+              aria-hidden="true"
+            >
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </Link>
+        ) : (
+          <span className="h-10 w-10 shrink-0" aria-hidden="true" />
+        )}
 
-      <p className="mx-auto max-w-md font-hand text-3xl text-zinc-800">
-        {day.teaser}
-      </p>
+        <div className="min-w-0 flex-1 space-y-8">
+          {day.image && (
+            <figure className="mx-auto w-full max-w-sm">
+              <img
+                src={day.image}
+                alt={`${day.character} — ${day.title}`}
+                className="w-full mix-blend-multiply"
+              />
+            </figure>
+          )}
+
+          <p className="mx-auto max-w-md font-hand text-3xl text-zinc-800">
+            {day.teaser}
+          </p>
+        </div>
+
+        {nextDay !== null ? (
+          <Link
+            href={`/challenge/${nextDay}`}
+            aria-label="Next challenge"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:bg-white hover:text-zinc-700"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-8 w-8"
+              aria-hidden="true"
+            >
+              <path d="M9 18l6-6-6-6" />
+            </svg>
+          </Link>
+        ) : (
+          <span className="h-10 w-10 shrink-0" aria-hidden="true" />
+        )}
+      </div>
 
       {/* Start (and the live session) above the lists, so the button is
           reachable on mobile without scrolling past them. */}

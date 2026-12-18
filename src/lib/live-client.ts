@@ -24,18 +24,6 @@
 import { GoogleGenAI, InteractionWebRTCTransport } from "@google/genai";
 import type { TranscriptTurn } from "./scoring";
 
-/** The one-line text trigger that makes the character speak first.
- *  Duplex only generates in response to input: with no user audio yet,
- *  the model would otherwise stay silent until the player speaks. The
- *  system prompt already tells the character to greet first (see
- *  buildSystemPrompt in lib/challenges.ts); this text turn is the input
- *  that lets it do so. Sent once, on first connect only — reconnects keep
- *  the existing conversation going. The SDK's session.send(string) sends
- *  it as an { event_type: "input", content: [{ type: "text", text }] }
- *  event (verified in node_modules/@google/genai/dist/index.mjs). */
-export const GREETING_TRIGGER =
-  "Please greet me in character to start our conversation.";
-
 export interface ToolCallRecord {
   name: string;
   args: Record<string, unknown>;
@@ -101,8 +89,6 @@ export class LiveSession {
   private stopped = false;
   private receiveTask: Promise<void> | null = null;
   private connectedNotified = false;
-  /** The greet-first trigger has been sent (once, first connect only). */
-  private greetingSent = false;
 
   constructor(
     interactionId: string,
@@ -220,29 +206,19 @@ export class LiveSession {
     // releases it on pagehide.
   }
 
-  /** First connection only: start the challenge timer (via onConnected)
-   *  and make the character speak first (via sendGreeting). Reconnects
-   *  skip both — the timer keeps running and the conversation already
-   *  started. Kept as its own method so the once-only gating is
-   *  unit-testable without a live connection. */
+  /** First connection only: start the challenge timer (via onConnected).
+   *  Reconnects skip it — the timer keeps running. There used to be a
+   *  greet-first text trigger here (sendGreeting), but Duplex 1 rejects
+   *  text inputs outright ("Text and discrete content inputs are not
+   *  supported for this model"), and the rejection surfaced as a session
+   *  error that ended the attempt — so the character now waits for the
+   *  player to speak first, as before, and opens with its curated line
+   *  (in the system prompt) once the player does. Kept as its own method
+   *  so the once-only gating is unit-testable without a live connection. */
   private onFirstConnect(): void {
     if (this.connectedNotified) return;
     this.connectedNotified = true;
     this.callbacks.onConnected?.();
-    void this.sendGreeting();
-  }
-
-  /** Send the greet-first text trigger (GREETING_TRIGGER). A failed
-   *  greeting must not kill the session — the player can still speak
-   *  first and the model will respond as before. */
-  private async sendGreeting(): Promise<void> {
-    if (this.greetingSent || !this.session) return;
-    this.greetingSent = true;
-    try {
-      await this.session.send(GREETING_TRIGGER);
-    } catch {
-      // Ignore: the session is usable without the greeting.
-    }
   }
 
   private async runWithReconnect(): Promise<void> {

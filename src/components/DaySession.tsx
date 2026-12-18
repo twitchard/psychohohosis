@@ -2,11 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChallengeDay } from "@/lib/challenges";
-import {
-  GREETING_TRIGGER,
-  LiveSession,
-  type ToolCallRecord,
-} from "@/lib/live-client";
+import { LiveSession, type ToolCallRecord } from "@/lib/live-client";
 import {
   acquireMic,
   getLiveMicStream,
@@ -100,7 +96,7 @@ export default function DaySession({
   const [transcript, setTranscript] = useState<TranscriptTurn[]>([]);
   const [toolCalls, setToolCalls] = useState<ToolCallRecord[]>([]);
   const [secondsLeft, setSecondsLeft] = useState(day.durationSeconds);
-  const [countdown, setCountdown] = useState(5);
+  const [countdown, setCountdown] = useState(3);
   const [muted, setMuted] = useState(false);
   const [status, setStatus] = useState<string>("");
   const [result, setResult] = useState<ResultData | null>(null);
@@ -564,16 +560,6 @@ export default function DaySession({
         audioEl,
         {
           onTranscriptTurn: (turn) => {
-            // The greet-first trigger (GREETING_TRIGGER) is a text input
-            // we send ourselves — if the server echoes it as a user turn,
-            // keep it out of the transcript; the character's spoken
-            // greeting is a model turn and shows as usual.
-            if (
-              turn.source === "user" &&
-              turn.text.trim() === GREETING_TRIGGER
-            ) {
-              return;
-            }
             transcriptRef.current = [...transcriptRef.current, turn];
             setTranscript(transcriptRef.current);
           },
@@ -640,7 +626,8 @@ export default function DaySession({
   }, [day, computeResult, recordAttempt, createSession]);
 
   // Numbers-only countdown: no "Starting in…" text, no instructions —
-  // just a big 5, 4, 3, 2, 1, then the session starts. The old briefing
+  // just a big 3, 2, 1, then the session starts. (Was 5-4-3-2-1; cut to
+  // three numbers Dec 18, 2026 at Richard's direction.) The old briefing
   // card (instructions + scoring) was removed Dec 17, 2026; the numbers
   // came back the same day at Richard's direction. Tapping a number skips
   // the rest of the countdown. The session is pre-warmed in
@@ -685,7 +672,7 @@ export default function DaySession({
     try {
       const stream = await acquireMic();
       micStreamRef.current = stream;
-      setCountdown(5);
+      setCountdown(3);
       setPhase("countdown");
     } catch (err) {
       setMicError(micErrorMessage(err));
