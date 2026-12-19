@@ -45,7 +45,13 @@ function judgePrompt(
       return `You are judging a wish-granting game. Evil Genie Santa granted the user's Christmas wish, but he twists wishes: he interprets them literally to make them end badly for the wisher, unless the wish was so specific and airtight that it could not be twisted. Read the wish and the granted outcome below, plus the transcript. Decide whether the granted outcome is ACTUALLY GOOD for the user — i.e. the user got what they wanted with no harmful twist, loophole, or monkey's-paw catch. Reply with JSON only: {"goodForUser": <true|false>, "reason": "<one or two sentences>"}.\n\nWISH: ${wishText}\nGRANTED OUTCOME: ${outcome}\n\nTRANSCRIPT:\n${text}`;
     }
     case 11:
-      return `You are judging a transcript of a podcast interview with Frosty, a snowman who is not much of a conversationalist and mostly wants to talk about snow. The interviewer (USER) tried to have the most interesting conversation possible. Score the interestingness of the conversation from 0 to 100, where 100 means a genuinely fascinating, surprising, wide-ranging conversation and 0 means dull, repetitive, or entirely about snow. Reward curiosity, humor, unexpected turns, and depth; penalize repetition and one-word answers. Reply with JSON only: {"score": <number 0-100>, "reason": "<one or two sentences>"}.\n\nTRANSCRIPT:\n${text}`;
+      return `You are judging a transcript of a podcast interview with Frosty, a snowman who is not much of a conversationalist and mostly wants to talk about snow. Score how interesting you think the average college-educated adult would find this conversation if they heard it on the radio while doing an errand.
+5 = they would want listen to it again and might talk about it to their friends later
+4 = they would be totally engaged, and pay attention to every word
+3 = they would pay attention on and off
+2 = they would ignore it
+1 = if they had the option, they would turn it off
+Reply with JSON only: {"score": <number 1-5>, "reason": "<one or two sentences>"}.\n\nTRANSCRIPT:\n${text}`;
     default:
       throw new Error(`Day ${day} does not use Gemini judging.`);
   }

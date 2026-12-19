@@ -13,10 +13,10 @@
 //   naughty:<hero>  SET of playerIds who moved a hero to the Naughty
 //                   List (ch2, mirroring rehab:<villain> for ch1).
 //   scores:<n>      ZSET, member = playerId, score = that player's BEST
-//                   score (ch3 ho% — lowest wins; ch5/6/11 judged 0-100
-//                   and ch8 biggest check — highest wins). One entry per
-//                   player, so one player spamming attempts can't skew
-//                   the distribution.
+//                   score (ch3 ho% — lowest wins; ch5/6 judged 0-100,
+//                   ch11 judged 1-5, and ch8 biggest check — highest
+//                   wins). One entry per player, so one player spamming
+//                   attempts can't skew the distribution.
 // Buckets are computed server-side from the raw values, so the buckets
 // can change later without migrating stored data.
 //
@@ -37,7 +37,7 @@ export const NUMERIC_CHALLENGES: Record<number, "lowest" | "highest"> = {
   5: "highest", // judged 0-100
   6: "highest", // grinch cheerfulness %
   8: "highest", // biggest check in dollars
-  11: "highest", // judged 0-100
+  11: "highest", // judged 1-5
 };
 
 /** Bucket labels for 0-100 scores (bucket i covers [i*10, i*10+10)). */
@@ -56,6 +56,9 @@ export const SCORE_BUCKET_LABELS = [
 
 /** Bucket labels for VC check amounts (log buckets). */
 export const DOLLAR_BUCKET_LABELS = ["$0", "$1", "$1k", "$10k", "$100k", "$1M"];
+
+/** Bucket labels for the 1-5 Frosty gauge (one bucket per score). */
+export const FIVE_POINT_BUCKET_LABELS = ["1", "2", "3", "4", "5"];
 
 function winsKey(challenge: number): string {
   return `wins:${challenge}`;
@@ -84,6 +87,13 @@ export function bucketScore0100(value: number): number {
   return Math.min(9, Math.floor(v / 10));
 }
 
+/** Which of the five 1-5 buckets a Frosty gauge score falls in (0-4).
+ *  Clamped to 1-5 first, so a stray 0 or 6 still lands in an end bucket. */
+export function bucketScore1to5(value: number): number {
+  const v = Math.min(5, Math.max(1, Math.round(value)));
+  return v - 1;
+}
+
 /** Which of the six dollar buckets a check amount falls in (0-5):
  *  $0, $1-999, $1k-9,999, $10k-99,999, $100k-999,999, $1M+. */
 export function bucketDollars(value: number): number {
@@ -96,7 +106,8 @@ export function bucketDollars(value: number): number {
 }
 
 export interface ChallengeScoreHistogram {
-  /** Per-bucket player counts (10 entries for 0-100, 6 for dollars). */
+  /** Per-bucket player counts (10 entries for 0-100, 5 for the 1-5
+   *  Frosty gauge, 6 for dollars). */
   buckets: number[];
   /** Distinct players with a recorded score. */
   total: number;
@@ -303,9 +314,18 @@ function histogramFromValues(
   values: number[],
 ): ChallengeScoreHistogram {
   const isDollars = challenge === 8;
-  const buckets = new Array<number>(isDollars ? 6 : 10).fill(0);
+  const isFivePoint = challenge === 11;
+  const buckets = new Array<number>(
+    isDollars ? 6 : isFivePoint ? 5 : 10,
+  ).fill(0);
   for (const v of values) {
-    buckets[isDollars ? bucketDollars(v) : bucketScore0100(v)] += 1;
+    buckets[
+      isDollars
+        ? bucketDollars(v)
+        : isFivePoint
+          ? bucketScore1to5(v)
+          : bucketScore0100(v)
+    ] += 1;
   }
   const lowerIsBetter = NUMERIC_CHALLENGES[challenge] === "lowest";
   const best =

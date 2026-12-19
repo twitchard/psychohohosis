@@ -107,6 +107,11 @@ export default function DaySession({
   const [guess, setGuess] = useState("");
   const [guessError, setGuessError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  /** Live interestingness gauge (Frosty only): the judge's current 1-5
+   *  score for the conversation so far, polled every 20s while live.
+   *  Display only — the recorded score still comes from the
+   *  post-session judge. Null until the first poll returns. */
+  const [liveGauge, setLiveGauge] = useState<number | null>(null);
   /** True while the tab is hidden — pauses both countdowns (see below). */
   const [tabHidden, setTabHidden] = useState(false);
 
@@ -434,19 +439,25 @@ export default function DaySession({
           }
           const v = data.verdict as Record<string, unknown>;
           if (day.scoreKind === "judged") {
-            const score = typeof v.score === "number" ? v.score : 0;
+            const rawScore = typeof v.score === "number" ? v.score : 0;
+            // Frosty (day 11) is judged 1-5; Mall Santa (day 5) stays 0-100.
+            const score =
+              day.day === 11
+                ? Math.min(5, Math.max(1, Math.round(rawScore)))
+                : rawScore;
             recordScore({ score });
             const label = day.day === 5 ? "Wholesomeness" : "Interestingness";
+            const scoreMax = day.day === 11 ? 5 : 100;
             const reason =
               typeof v.reason === "string"
                 ? v.reason
                 : "Gemini judged the transcript.";
             finishAttempt({
-              headline: `Score: ${score} / 100`,
+              headline: `Score: ${score} / ${scoreMax}`,
               detail: reason,
               scoreLabel: label,
-              scoreText: `${score} / 100`,
-              story: `${label}: ${score} / 100 — ${reason}`,
+              scoreText: `${score} / ${scoreMax}`,
+              story: `${label}: ${score} / ${scoreMax} — ${reason}`,
             });
           } else if (day.scoreKind === "grinch_cheer") {
             const cheerful = typeof v.cheerfulWords === "number" ? v.cheerfulWords : 0;
@@ -547,6 +558,40 @@ export default function DaySession({
     const t = setTimeout(() => setSecondsLeft((s) => s - 1), 1000);
     return () => clearTimeout(t);
   }, [phase, secondsLeft, tabHidden, endSession]);
+
+  // Live interestingness gauge (Frosty only): poll the judge every 20s
+  // with the current transcript and show the 1-5 score as it stands.
+  // Display only — nothing here is recorded; the post-session judge
+  // still produces the score that lands in the histogram. Skips polls
+  // while the transcript is empty (nothing to judge yet) and while the
+  // tab is hidden (the countdown pauses there too). A failed poll just
+  // leaves the last value in place.
+  useEffect(() => {
+    if (phase !== "live" || day.day !== 11 || tabHidden) return;
+    setLiveGauge(null);
+    const poll = async () => {
+      const turns = transcriptRef.current;
+      if (turns.length === 0) return;
+      try {
+        const res = await fetch("/api/judge", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ day: 11, transcript: turns, toolCalls: [] }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return;
+        const s = (data.verdict as Record<string, unknown>)?.score;
+        if (typeof s === "number" && Number.isFinite(s)) {
+          setLiveGauge(Math.min(5, Math.max(1, Math.round(s))));
+        }
+      } catch {
+        // Best-effort: a failed poll leaves the last gauge value.
+      }
+    };
+    void poll();
+    const id = setInterval(() => void poll(), 20000);
+    return () => clearInterval(id);
+  }, [phase, day.day, tabHidden]);
 
   // Tab-away grace: switching tabs mid-session must not end the
   // conversation. On iOS the tab's JS is suspended while hidden, so the
@@ -1047,6 +1092,22 @@ export default function DaySession({
                   : "Ending…"}
             </span>
             {status && <span className="text-sm text-zinc-500">({status})</span>}
+          </div>
+        )}
+        {/* Live interestingness gauge (Frosty only): the judge's current
+            1-5 score for the conversation so far, updated every 20s. */}
+        {day.day === 11 && phase === "live" && liveGauge !== null && (
+          <div className="flex items-center gap-2 text-sm text-zinc-600">
+            <span>Interestingness:</span>
+            <span className="flex gap-1" aria-label={`Interestingness ${liveGauge} out of 5`}>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <span
+                  key={n}
+                  className={`inline-block h-2.5 w-2.5 rounded-full ${n <= liveGauge ? "bg-zinc-700" : "bg-zinc-300"}`}
+                />
+              ))}
+            </span>
+            <span className="font-mono">{liveGauge} / 5</span>
           </div>
         )}
       </div>

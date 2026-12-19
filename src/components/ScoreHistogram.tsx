@@ -2,6 +2,7 @@
 
 import {
   DOLLAR_BUCKET_LABELS,
+  FIVE_POINT_BUCKET_LABELS,
   SCORE_BUCKET_LABELS,
   type ScoreHistograms,
 } from "@/lib/score-store";
@@ -41,7 +42,11 @@ export default function ScoreHistogram({
   }
 
   const isDollars = day === 8;
-  const labels = isDollars ? DOLLAR_BUCKET_LABELS : SCORE_BUCKET_LABELS;
+  const labels = isDollars
+    ? DOLLAR_BUCKET_LABELS
+    : day === 11
+      ? FIVE_POINT_BUCKET_LABELS
+      : SCORE_BUCKET_LABELS;
   const max = Math.max(...entry.buckets, 1);
   const bestLabel =
     entry.best === null
