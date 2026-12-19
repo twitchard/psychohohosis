@@ -67,6 +67,9 @@ export async function POST(request: Request) {
     });
 
     const interactionId = interaction.id;
+    console.log(
+      `[session] created interaction=${interactionId} day=${challenge.day} tools=${challenge.tools.map((t) => t.name).join(",") || "(none)"} thinking=${challenge.thinkingLevel ?? "low"}`,
+    );
     if (!interactionId) {
       return NextResponse.json(
         { error: "Gemini returned an interaction without an id." },

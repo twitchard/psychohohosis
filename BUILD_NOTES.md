@@ -661,3 +661,20 @@ Verified: `npm run build` passes; zero `fire_santa`/`FIRE_SANTA` refs in src; re
   for her to actually call terminate_santa instead of narrating the
   termination in words. Ho Dear stays "high"; all others stay "low".
   Verified: day 7=medium, day 3=high, days 1/2/11=low (default).
+
+## 2026-12-19 ~00:03 CST — Server-side console logging (stdout -> Vercel)
+- Added console.log (stdout) so a session can be debugged from Vercel's
+  Runtime Logs (Hobby retention is 1 hour — plenty for live debugging).
+  No permanent store, no new service.
+  - /api/session: on creation logs `[session] created interaction=<id>
+    day=<n> tools=<names> thinking=<level>` — confirms which tools the
+    model was given for that attempt.
+  - /api/tools/[name]: on every accepted call logs `[tools] <name>
+    interaction=<id> args=<json> result=<json>` — this is the tell: if
+    terminate_santa is never logged, the model never emitted a function
+    call. Unknown tools are logged as rejections.
+  - The transcript itself is NOT logged server-side (it lives in the
+    browser; it is only sent to /api/judge and /api/fail-focus at session
+    end for scoring, then discarded). The transcript is visible in the
+    app UI. If server-side transcript logging is needed later, it wants
+    a POST from the client at session end.

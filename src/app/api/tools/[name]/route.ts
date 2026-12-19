@@ -36,6 +36,7 @@ export async function POST(
 ) {
   const { name } = await params;
   if (!KNOWN_TOOLS.has(name)) {
+    console.log(`[tools] rejected unknown tool=${name}`);
     return NextResponse.json({ error: `Unknown tool: ${name}.` }, { status: 400 });
   }
 
@@ -164,6 +165,9 @@ export async function POST(
       return NextResponse.json({ error: `Unknown tool: ${name}.` }, { status: 400 });
   }
 
+  console.log(
+    `[tools] ${name} interaction=${interactionId} args=${JSON.stringify(args)} result=${JSON.stringify(result).slice(0, 300)}`,
+  );
   recordToolCall(interactionId, {
     name,
     args,
