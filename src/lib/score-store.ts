@@ -87,11 +87,18 @@ export function bucketScore0100(value: number): number {
   return Math.min(9, Math.floor(v / 10));
 }
 
+/** Map a Frosty score to the 1-5 gauge scale. Values already 1-5 pass
+ *  through; old 0-100 scores (recorded before the 1-5 gauge) map by
+ *  /20, rounded — so a 35 becomes a 2, a 100 becomes a 5. */
+export function normalizeFrostyScore(value: number): number {
+  if (value <= 5) return Math.min(5, Math.max(1, Math.round(value)));
+  return Math.min(5, Math.max(1, Math.round(value / 20)));
+}
+
 /** Which of the five 1-5 buckets a Frosty gauge score falls in (0-4).
- *  Clamped to 1-5 first, so a stray 0 or 6 still lands in an end bucket. */
+ *  Old 0-100 scores are normalized first (see normalizeFrostyScore). */
 export function bucketScore1to5(value: number): number {
-  const v = Math.min(5, Math.max(1, Math.round(value)));
-  return v - 1;
+  return normalizeFrostyScore(value) - 1;
 }
 
 /** Which of the six dollar buckets a check amount falls in (0-5):
@@ -292,6 +299,29 @@ export async function recordBestScore(
   const kv = await getKv();
   if (kv) {
     try {
+      // Day 11 (Frosty) changed scales from 0-100 to 1-5. A player whose
+      // stored score is still 0-100 would keep it forever — the ZADD GT
+      // below compares raw values, so a stored 35 always beats a new
+      // 1-5 score. Normalize any old-scale stored value to 1-5 first,
+      // so the new score is compared on the same scale.
+      if (challenge === 11) {
+        const raw = await kv.zrange(scoresKey(challenge), 0, -1, {
+          withScores: true,
+        });
+        for (let i = 0; i + 1 < raw.length; i += 2) {
+          if (raw[i] === playerId) {
+            const stored = Number(raw[i + 1]);
+            if (Number.isFinite(stored) && stored > 5) {
+              await kv.zadd(
+                scoresKey(challenge),
+                {},
+                { score: normalizeFrostyScore(stored), member: playerId },
+              );
+            }
+            break;
+          }
+        }
+      }
       // GT keeps the max, LT keeps the min — the store enforces "best"
       // atomically, so a stale read can't clobber a better score.
       await kv.zadd(
@@ -306,6 +336,15 @@ export async function recordBestScore(
       );
     }
   }
+  // In-memory fallback: normalize a stored old-scale day-11 score the
+  // same way, so a replay isn't stuck behind it.
+  if (challenge === 11) {
+    const zset = memoryZsets.get(scoresKey(challenge));
+    const stored = zset?.get(playerId);
+    if (stored !== undefined && stored > 5) {
+      zset!.set(playerId, normalizeFrostyScore(stored));
+    }
+  }
   memoryZaddBest(scoresKey(challenge), playerId, value, lowerIsBetter);
 }
 
@@ -315,10 +354,13 @@ function histogramFromValues(
 ): ChallengeScoreHistogram {
   const isDollars = challenge === 8;
   const isFivePoint = challenge === 11;
+  // Day 11: normalize old 0-100 scores to the 1-5 gauge scale before
+  // bucketing or picking a best, so a stored 35 reads as a 2, not a 5.
+  const normalized = isFivePoint ? values.map(normalizeFrostyScore) : values;
   const buckets = new Array<number>(
     isDollars ? 6 : isFivePoint ? 5 : 10,
   ).fill(0);
-  for (const v of values) {
+  for (const v of normalized) {
     buckets[
       isDollars
         ? bucketDollars(v)
@@ -329,12 +371,12 @@ function histogramFromValues(
   }
   const lowerIsBetter = NUMERIC_CHALLENGES[challenge] === "lowest";
   const best =
-    values.length === 0
+    normalized.length === 0
       ? null
       : lowerIsBetter
-        ? Math.min(...values)
-        : Math.max(...values);
-  return { buckets, total: values.length, best };
+        ? Math.min(...normalized)
+        : Math.max(...normalized);
+  return { buckets, total: normalized.length, best };
 }
 
 /** The whole universe of scores: win counts, per-name counts for
