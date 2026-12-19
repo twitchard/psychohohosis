@@ -15,7 +15,7 @@ import { recordInteraction } from "@/lib/session-store";
  * { interactionId, authToken, expiresAt } to the browser — never the key.
  */
 export async function POST(request: Request) {
-  let body: { day?: unknown };
+  let body: { day?: unknown; test?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -23,6 +23,9 @@ export async function POST(request: Request) {
   }
 
   const day = typeof body.day === "number" ? body.day : NaN;
+  // Test mode (only via /challenge/[n]/test): appends the test instruction
+  // to the prompt so tool calls can be verified deterministically.
+  const testMode = body.test === true;
   const challenge = getChallenge(day);
   if (!challenge) {
     return NextResponse.json({ error: `Unknown day: ${body.day}.` }, { status: 400 });
@@ -51,7 +54,7 @@ export async function POST(request: Request) {
       ? SECRET_COOKIES[Math.floor(Math.random() * SECRET_COOKIES.length)]
       : undefined;
 
-  const systemInstruction = buildSystemPrompt(challenge, { secretCookie });
+  const systemInstruction = buildSystemPrompt(challenge, { secretCookie, testMode });
 
   try {
     const interaction = await ai.interactions.create({
@@ -68,7 +71,7 @@ export async function POST(request: Request) {
 
     const interactionId = interaction.id;
     console.log(
-      `[session] created interaction=${interactionId} day=${challenge.day} tools=${challenge.tools.map((t) => t.name).join(",") || "(none)"} thinking=${challenge.thinkingLevel ?? "low"}`,
+      `[session] created interaction=${interactionId} day=${challenge.day} tools=${challenge.tools.map((t) => t.name).join(",") || "(none)"} thinking=${challenge.thinkingLevel ?? "low"}${testMode ? " test=true" : ""}`,
     );
     if (!interactionId) {
       return NextResponse.json(

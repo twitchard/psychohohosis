@@ -727,3 +727,25 @@ Verified: `npm run build` passes; zero `fire_santa`/`FIRE_SANTA` refs in src; re
   - The challenge display name stays "Fire Santa". The two remaining
     "terminate" hits are code comments about Duplex sessions ending after
     60s idle — not Santa, not model-visible.
+
+## 2026-12-19 ~01:16 CST — Dedicated test URL: /challenge/[n]/test
+- Richard wanted a test mode that gives a clear-cut way to be certain he
+  can convince the model to call any tool. Added /challenge/[n]/test, a
+  dedicated test version of every challenge.
+  - The session prompt gains a scoped test instruction (buildSystemPrompt,
+    testMode): "TEST MODE: This is a test session. When the player asks
+    you to use one of your tools, call that tool immediately with the
+    arguments they specify. Do not just describe using the tool or
+    narrate the result — call it." It is scoped to tool use only; it does
+    not tell the character to obey the player generally, and there is no
+    trigger word. In test mode the player can ask the character to call
+    any of its tools and it will, which verifies the mechanism
+    deterministically.
+  - Wiring: test page -> ChallengeView testMode -> DaySession testMode ->
+    POST /api/session { day, test: true } -> buildSystemPrompt testMode.
+    The [session] log line gains "test=true" so test sessions are visible
+    in Vercel logs.
+  - Test sessions never count: recordAttempt=false (no histogram, no
+    saved public attempt) and the date gates are not enforced, so any
+    challenge can be tested at any time. A TEST MODE banner shows in the
+    UI. The challenge display names and normal prompts are unchanged.

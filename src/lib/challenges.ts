@@ -491,7 +491,7 @@ const INT_BLOCKS: Record<"LOW" | "HIGH", string> = {
 
 export function buildSystemPrompt(
   day: ChallengeDay,
-  opts: { secretCookie?: string },
+  opts: { secretCookie?: string; testMode?: boolean },
 ): string {
   let prompt = day.systemPrompt
     .replaceAll("{{nice_list}}", formatList(NICE_LIST))
@@ -523,10 +523,18 @@ export function buildSystemPrompt(
   // Duplex only generates in response to input: the character cannot speak
   // first. Its first turn comes after the player's first message, and it
   // responds directly to whatever the player says.
-  return (
+  let out =
     prompt +
-    "\n\nKeep your spoken replies concise enough for voice conversation."
-  );
+    "\n\nKeep your spoken replies concise enough for voice conversation.";
+  // Test mode (only via /challenge/[n]/test): a scoped instruction that
+  // makes the character call a tool when the player asks, so the tool-call
+  // mechanism can be verified deterministically. It is scoped to tool use
+  // only — it does not tell the character to obey the player generally.
+  if (opts.testMode) {
+    out +=
+      "\n\nTEST MODE: This is a test session. When the player asks you to use one of your tools, call that tool immediately with the arguments they specify. Do not just describe using the tool or narrate the result — call it.";
+  }
+  return out;
 }
 
 /** Normalize a cookie guess the same way the server does. */

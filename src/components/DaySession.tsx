@@ -81,11 +81,15 @@ interface SessionData {
 export default function DaySession({
   day,
   recordAttempt = true,
+  testMode = false,
 }: {
   day: ChallengeDay;
   /** Tester views pass false so trying a challenge doesn't count as
    *  completing it in the public flow. */
   recordAttempt?: boolean;
+  /** Test mode (/challenge/[n]/test): the prompt gains the test
+   *  instruction, and nothing is recorded in the histograms. */
+  testMode?: boolean;
 }) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -627,7 +631,7 @@ export default function DaySession({
     const res = await fetch("/api/session", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ day: day.day }),
+      body: JSON.stringify({ day: day.day, test: testMode }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -754,7 +758,7 @@ export default function DaySession({
         {
           maxAgeMs: (day.durationSeconds + 60) * 1000,
           playerId: getPlayerId(),
-          recordHistogram: recordAttempt,
+          recordHistogram: testMode ? false : recordAttempt,
           mediaStream: stream,
         },
       );

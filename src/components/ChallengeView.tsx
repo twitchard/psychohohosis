@@ -53,6 +53,7 @@ export default function ChallengeView({
   day,
   recordAttempt = true,
   enforceGates = false,
+  testMode = false,
 }: {
   day: ChallengeDay;
   /** Tester views pass false so trying a challenge doesn't count as
@@ -60,6 +61,8 @@ export default function ChallengeView({
   recordAttempt?: boolean;
   /** Public views enforce the date gates; the tester route doesn't. */
   enforceGates?: boolean;
+  /** Test mode (/challenge/[n]/test): prompt gains the test instruction. */
+  testMode?: boolean;
 }) {
   // The lock is decided client-side (the server's clock can already be a
   // day ahead in UTC). Until the mount effect runs, the session slot
@@ -323,7 +326,12 @@ export default function ChallengeView({
             Unlocks {unlockLabel(day.day)}
           </p>
         ) : (
-          <DaySession key={day.day} day={day} recordAttempt={recordAttempt} />
+          <DaySession
+            key={day.day}
+            day={day}
+            recordAttempt={recordAttempt}
+            testMode={testMode}
+          />
         )}
       </div>
 
