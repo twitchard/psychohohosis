@@ -698,3 +698,10 @@ Verified: `npm run build` passes; zero `fire_santa`/`FIRE_SANTA` refs in src; re
   all means the event never reached this client. (DaySession's onToolCall
   is a no-op, so it is not a throw source; the fetch is try/caught, so a
   failed POST becomes a result.error, not an uncaught error.)
+
+## 2026-12-19 ~00:11 CST — Session errors also reported to the server
+- DaySession's onError now POSTs { type: "session_error", message } to
+  /api/client-errors (sendBeacon, fetch fallback) in addition to showing
+  the error in the UI, so a dropped/errored live session is visible in
+  Vercel's logs as [client-error] session_error <msg>. Previously a
+  session error was only visible on the phone UI, with no server record.

@@ -702,6 +702,29 @@ export default function DaySession({
           },
           onStatus: (s) => setStatus(s),
           onError: (msg) => {
+            // Send it to the server too, so a dropped/errored session is
+            // visible in Vercel's logs and not only in the phone UI.
+            try {
+              const body = JSON.stringify({
+                type: "session_error",
+                message: msg,
+              });
+              if (navigator.sendBeacon) {
+                navigator.sendBeacon(
+                  "/api/client-errors",
+                  new Blob([body], { type: "application/json" }),
+                );
+              } else {
+                void fetch("/api/client-errors", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body,
+                  keepalive: true,
+                });
+              }
+            } catch {
+              // Never let the error report break the error path.
+            }
             setError(msg);
             if (phaseRef.current === "live" || phaseRef.current === "starting") {
               void (async () => {
