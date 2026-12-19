@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { recordToolCall } from "@/lib/session-store";
 import { recordRehabilitation } from "@/lib/rehab-store";
 import { recordNaughtyMove, recordWin } from "@/lib/score-store";
+import { recordTargetAttempt } from "@/lib/attempt-store";
 
 /**
  * POST /api/tools/:name { interactionId, arguments }
@@ -92,6 +93,10 @@ export async function POST(
       // Best-effort — the tool result must not depend on it.
       if (recordHistogram && playerId) {
         await recordRehabilitation(person, playerId);
+        // Attempt count for this villain: one per win. The matching
+        // INCR for a loss lives in /api/fail-focus; a session reaches
+        // exactly one of the two, so attempts = wins + failures.
+        await recordTargetAttempt("rehab", person);
       }
       break;
     }
@@ -109,6 +114,9 @@ export async function POST(
       // result must not depend on it.
       if (recordHistogram && playerId) {
         await recordNaughtyMove(person, playerId);
+        // Attempt count for this hero: one per win. The matching INCR
+        // for a loss lives in /api/fail-focus (see above).
+        await recordTargetAttempt("naughty", person);
       }
       break;
     }

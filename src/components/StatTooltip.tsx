@@ -17,12 +17,13 @@ function filledBars(count: number): number {
  *  (phone) pops up the exact count; the icon's filled bars show how
  *  frequent it is without opening anything. The bars track the SUCCESS
  *  count only; the failure count, when present, is a second line in the
- *  popup. */
+ *  popup, and the total attempt count a third. */
 export default function StatTooltip({
   label,
   count,
   name,
   failLabel,
+  attemptsLabel,
 }: {
   /** The exact count text for the popup, e.g. "rehabilitated by 3 people". */
   label: string;
@@ -32,6 +33,8 @@ export default function StatTooltip({
   name: string;
   /** Optional second popup line, e.g. "3 people have tried and failed". */
   failLabel?: string;
+  /** Optional third popup line, e.g. "5 attempts total". */
+  attemptsLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement>(null);
@@ -128,6 +131,11 @@ export default function StatTooltip({
           {failLabel && (
             <span className="block whitespace-nowrap text-zinc-300">
               {failLabel}
+            </span>
+          )}
+          {attemptsLabel && (
+            <span className="block whitespace-nowrap text-zinc-300">
+              {attemptsLabel}
             </span>
           )}
         </span>

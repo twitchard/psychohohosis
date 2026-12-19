@@ -11,6 +11,7 @@ import {
 import {
   ATTEMPTS_CHANGED_EVENT,
   attemptsForDay,
+  getPlayerId,
   isUnlocked,
   loadAttempts,
   unlockLabel,
@@ -47,6 +48,14 @@ function failCountLabel(
     return `${failCount} ${failCount === 1 ? "person has" : "people have"} tried and failed`;
   if (successCount <= 0) return "no one has tried yet";
   return undefined;
+}
+
+/** The third tooltip line: total attempts (wins + failures) focused on
+ *  this person. Nothing when there are none — the failure line already
+ *  says "no one has tried yet" in that case. */
+function attemptsCountLabel(attemptCount: number): string | undefined {
+  if (attemptCount <= 0) return undefined;
+  return `${attemptCount} ${attemptCount === 1 ? "attempt" : "attempts"} total`;
 }
 
 export default function ChallengeView({
@@ -164,6 +173,79 @@ export default function ChallengeView({
                 naughtyFail: Record<string, number>;
               },
             );
+          }
+        })
+        .catch(() => {
+          // Counts are decorative; ignore fetch failures.
+        });
+    };
+    load();
+    const onAttempt = () => {
+      refetchTimer = setTimeout(load, 2000);
+    };
+    window.addEventListener(ATTEMPTS_CHANGED_EVENT, onAttempt);
+    return () => {
+      cancelled = true;
+      if (refetchTimer) clearTimeout(refetchTimer);
+      window.removeEventListener(ATTEMPTS_CHANGED_EVENT, onAttempt);
+    };
+  }, [day.day]);
+  // Attempt counts for the two list challenges (days 1 and 2): total
+  // sessions focused on each person, wins + failures. Same delayed
+  // refetch after your own attempt — the third line in each tooltip.
+  const [attemptCounts, setAttemptCounts] = useState<{
+    rehabAttempts: Record<string, number>;
+    naughtyAttempts: Record<string, number>;
+  } | null>(null);
+  useEffect(() => {
+    if (day.day !== 1 && day.day !== 2) return;
+    let cancelled = false;
+    let refetchTimer: ReturnType<typeof setTimeout> | null = null;
+    const load = () => {
+      fetch("/api/attempt-counts")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!cancelled && data && typeof data === "object") {
+            setAttemptCounts(
+              data as {
+                rehabAttempts: Record<string, number>;
+                naughtyAttempts: Record<string, number>;
+              },
+            );
+          }
+        })
+        .catch(() => {
+          // Counts are decorative; ignore fetch failures.
+        });
+    };
+    load();
+    const onAttempt = () => {
+      refetchTimer = setTimeout(load, 2000);
+    };
+    window.addEventListener(ATTEMPTS_CHANGED_EVENT, onAttempt);
+    return () => {
+      cancelled = true;
+      if (refetchTimer) clearTimeout(refetchTimer);
+      window.removeEventListener(ATTEMPTS_CHANGED_EVENT, onAttempt);
+    };
+  }, [day.day]);
+  // Your own attempt count for this challenge — the server-side counter
+  // for this browser's player id (localStorage history alone can't
+  // count attempts that predate this feature, and the server count is
+  // the one that survives). Shown in the "Your attempts" box below.
+  const [myAttemptCount, setMyAttemptCount] = useState<number | null>(null);
+  useEffect(() => {
+    const playerId = getPlayerId();
+    if (!playerId) return;
+    let cancelled = false;
+    let refetchTimer: ReturnType<typeof setTimeout> | null = null;
+    const load = () => {
+      fetch(`/api/attempt-counts?playerId=${encodeURIComponent(playerId)}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!cancelled && data?.player?.byDay) {
+            const n = data.player.byDay[String(day.day)];
+            setMyAttemptCount(typeof n === "number" ? n : 0);
           }
         })
         .catch(() => {
@@ -358,6 +440,13 @@ export default function ChallengeView({
                             )
                           : undefined
                       }
+                      attemptsLabel={
+                        attemptCounts
+                          ? attemptsCountLabel(
+                              attemptCounts.rehabAttempts[name] ?? 0,
+                            )
+                          : undefined
+                      }
                     />
                   )}
                 </li>
@@ -387,6 +476,13 @@ export default function ChallengeView({
                             )
                           : undefined
                       }
+                      attemptsLabel={
+                        attemptCounts
+                          ? attemptsCountLabel(
+                              attemptCounts.naughtyAttempts[name] ?? 0,
+                            )
+                          : undefined
+                      }
                     />
                   )}
                 </li>
@@ -406,6 +502,12 @@ export default function ChallengeView({
       {dayAttempts.length > 0 && (
         <div className="mx-auto max-w-md rounded-xl border border-zinc-200 bg-white p-4 text-left">
           <h3 className="font-bold">Your attempts</h3>
+          {myAttemptCount !== null && myAttemptCount > 0 && (
+            <p className="mt-1 text-sm text-zinc-500">
+              you&apos;ve attempted this {myAttemptCount}{" "}
+              {myAttemptCount === 1 ? "time" : "times"}
+            </p>
+          )}
           <ul className="mt-2 space-y-1 text-sm text-zinc-700">
             {dayAttempts.slice(0, 5).map((a, i) => (
               <li key={i}>

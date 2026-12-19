@@ -749,3 +749,48 @@ Verified: `npm run build` passes; zero `fire_santa`/`FIRE_SANTA` refs in src; re
     saved public attempt) and the date gates are not enforced, so any
     challenge can be tested at any time. A TEST MODE banner shows in the
     UI. The challenge display names and normal prompts are unchanged.
+
+## Dec 19, 2026 — Attempt counts: per-target and per-player (STAGED, NOT PUSHED)
+
+Richard (Dec 19, 03:27 CST): "can we track a user's number of attempts? And number of attempts by (primary) target to move on/off list?" Built as proposed — Redis counters, a third tooltip line, per-challenge counts on the player's own results — locally and verified, staged only, NOT pushed, NOT deployed.
+
+Why new counters: the histograms are SETs of distinct playerIds, so a player who rehabilitates Cruella twice still counts once and a player who fails twice still counts once. Attempts are plain INCRs, so every session counts.
+
+### 1. Store: `src/lib/attempt-store.ts`
+- Same KV-or-in-memory-fallback pattern as rehab-store.ts / fail-store.ts (lazy `@vercel/kv`, both env-var pairs, never throws). No new env vars, no new services.
+- Schema (one Redis key per counter):
+  - `attempts:rehab:<villain>` — sessions focused on a villain, day 1 (win OR loss)
+  - `attempts:naughty:<hero>` — sessions focused on a hero, day 2 (win OR loss)
+  - `attempts:player:<playerId>` — total saved attempts by one player
+  - `attempts:player:<playerId>:day:<n>` — saved attempts by one player on challenge n
+- `recordTargetAttempt(kind, name)` canonicalizes case-insensitively (same helpers as the histogram stores) and no-ops off-list. `recordPlayerAttempt(playerId, day)` INCRs total + per-day, rejects empty playerId / day outside 1–11. `getTargetAttemptCounts()` returns all names on both lists; `getPlayerAttemptCounts(playerId)` returns `{ total, byDay }` for days 1–11.
+
+### 2. The wins + failures arithmetic
+- Total attempts for a target = wins + failures for that target. It holds because the counter is INCRed in exactly one of two places, never both: the tools route INCRs on a win (the move tool fired, person from the tool-call args), and `/api/fail-focus` INCRs on a loss (the judge identified the focus person). A session that wins never reaches fail-focus — DaySession only calls it when the move tool did NOT fire — and a session with no clear focus records nothing in either place. Verified live: Cruella at 4 attempts after 3 fail-focus recordings + 1 win, with rehab set 1 and fail set 2 (see Verification).
+- Test sessions never count: the tools route and fail-focus both gate on `recordHistogram`, and the per-player counter is only incremented from `finishAttempt`, which returns before saving when `recordAttempt` is false.
+
+### 3. Recording points
+- `src/app/api/tools/[name]/route.ts`: `move_to_nice_list` → `recordTargetAttempt("rehab", person)`; `move_to_naughty_list` → `recordTargetAttempt("naughty", person)`. Both inside the existing `recordHistogram && playerId` guard, next to the histogram call. The tool result never depends on them.
+- `src/app/api/fail-focus/route.ts`: after `recordRehabFailure` / `recordNaughtyFailure`, the matching `recordTargetAttempt`. Only runs when the judge returned a person (already gated).
+- `src/components/DaySession.tsx`: new `recordAttemptCount()` — fire-and-forget POST to `/api/attempt-counts`, called in `finishAttempt` after `saveAttempt`, so one per saved attempt, all challenges, win or lose. **Once-per-session guard** (`attemptCountedRef`, reset in `startSession` and `playAgain`): this is the first non-idempotent write in the codebase — sets and best-scores tolerate a double `computeResult` (endSession's awaited `complete()` plus the `onCompleted` callback), a plain INCR does not, so the guard is what keeps one session from counting twice.
+
+### 4. Read path: `GET/POST /api/attempt-counts` (new route)
+- GET returns `{ rehabAttempts, naughtyAttempts }` for every name on both lists (the fail-counts pattern); with `?playerId=` it also returns `{ player: { total, byDay } }`. POST `{ playerId, challenge, recordHistogram }` records one saved attempt (the per-player counter); tester flag / missing playerId / bad challenge return `{ recorded: false }` or 400, never an error that breaks the game. No existing endpoint was touched — `/api/rehab-counts`, `/api/fail-counts`, `/api/score-histograms`, `/api/scores` return exactly what they did before (verified).
+
+### 5. Display
+- Third tooltip line (`src/components/StatTooltip.tsx`, new optional `attemptsLabel` prop; bars still track the success count only): "N attempts total" / "1 attempt total" when attempts > 0; nothing when 0 (the failure line already says "no one has tried yet" then). Wired in `src/components/ChallengeView.tsx`, which fetches `/api/attempt-counts` on days 1–2 with the same 2s delayed refetch after your own attempt as the other counts.
+- Per-challenge count on the player's own results: ChallengeView fetches `/api/attempt-counts?playerId=…` and the "Your attempts" box shows "you've attempted this N times" under the heading (only when N > 0). `src/components/PastChallenges.tsx` fetches the same once for the whole list and each row shows "attempted N times" under the title (only when N > 0). Counts start at zero for everyone when this ships — the server never saw attempts before, so a player with localStorage history from before this feature sees the line only once their new attempts are counted.
+- No character prompt, tool description, voice, thinking level, or histogram semantics touched.
+
+### Verification (local only)
+- `npm run build` passes (TypeScript clean; new route `/api/attempt-counts` listed, dynamic).
+- Unit tests (`/tmp/test-attempts-unit.mts`, tsx, no network): **19/19 pass** — same player twice → attempts 2; win+fail both count (attempts 3 = 2 wins + 1 loss with rehab set 1, fail set 1); second player independent; case-insensitive canonicalization; off-list records nothing; all list names present; per-player total/by-day, bad inputs (empty playerId, day 0/12/2.5) record nothing.
+- Live API tests, key off (`/tmp/test-attempts-api.mjs`, local prod server, `GEMINI_API_KEY=`): **27/27 pass** — win path via tools route (same player x2 → attempts 2 / rehab set 1; second player → 3 / 2; recordHistogram:false, missing playerId, off-list all record nothing; day-2 Fred Rogers x2 → attempts 2 / naughty set 1); fail-focus key-off → `recorded:false` (`key-missing`), nothing recorded; POST /api/attempt-counts (total/byDay, independence, guard paths, unknown player zeros); existing endpoints' shapes unchanged.
+- Loss path through the real route code (`/tmp/test-failfocus-stub.mts`, tsx, judge HTTP response stubbed): **8/8 pass** — recorded:true with the focus person, attempts 1 / fail set 1, same player again → attempts 2 / fail set still 1, judge called exactly twice, guard paths (recordHistogram:false, non-list day 400, empty transcript) record nothing. The stub exists because this session's egress proxy denies generativelanguage.googleapis.com (`policy_denied`), so the real judge could not be reached from here — the judge's focus identification itself was verified against the real judge on Dec 18, and the route wiring (parse → record failure → INCR) is what this test covers.
+- Headless UI checks (`/tmp/test-attempts-ui.mjs`, Playwright + cached Chromium, seeded with the API-test data): **8/8 pass** — Cruella tooltip shows "rehabilitated by 2 people" + "3 attempts total" with no failure line; Sauron shows the two zero lines and no attempts line; "Your attempts" box shows "you've attempted this 2 times"; Past Challenges rows show "attempted 2 times" / "attempted 1 time"; Fred Rogers tooltip shows "moved to the Naughty List by 1 person" + "2 attempts total". Screenshots: `screenshots/attempts-tooltip-ch1.png`, `screenshots/attempts-tooltip-ch2.png`, `screenshots/attempts-past-challenges.png`.
+- NOT verified: a real voice session end-to-end (needs a live mic + the real key — the DaySession `finishAttempt` → POST path and the loss → focus-judge → tooltip path were exercised at the route/unit/UI level only, not from a played session). The local test counts lived only in the dev servers' in-memory stores and are gone now; production counts start at zero until real sessions record (Upstash Redis is provisioned, so they will persist).
+- NOT pushed, NOT deployed — staged locally per the build-locally rule. Push manifest (`~/workspace/voice-ai-rebuild/psycho-push-text.txt`) updated to 48 paths (+2).
+
+## Files for the next push (this build)
+
+New files: `src/lib/attempt-store.ts`, `src/app/api/attempt-counts/route.ts`. Changed: `src/app/api/tools/[name]/route.ts`, `src/app/api/fail-focus/route.ts`, `src/components/DaySession.tsx`, `src/components/ChallengeView.tsx`, `src/components/StatTooltip.tsx`, `src/components/PastChallenges.tsx`, `BUILD_NOTES.md`. (Plus the unpushed files from the earlier builds listed above.)

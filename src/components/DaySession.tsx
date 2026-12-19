@@ -181,6 +181,38 @@ export default function DaySession({
     });
   }, [day, recordAttempt]);
 
+  /**
+   * Record this saved attempt in the per-player attempt counters
+   * (POST /api/attempt-counts). Fire-and-forget, like recordScore.
+   * Tester sessions never record (recordAttempt is false). Called from
+   * finishAttempt, once per saved attempt.
+   *
+   * The once-per-session guard matters: unlike the histograms (sets and
+   * best-scores, which tolerate a second write), a counter INCRs, so a
+   * double computeResult — endSession's awaited complete() plus the
+   * onCompleted callback — would count one session twice. The ref is
+   * reset in startSession and playAgain.
+   */
+  const attemptCountedRef = useRef(false);
+  const recordAttemptCount = useCallback(() => {
+    if (!recordAttempt) return;
+    if (attemptCountedRef.current) return;
+    attemptCountedRef.current = true;
+    const playerId = getPlayerId();
+    if (!playerId) return;
+    void fetch("/api/attempt-counts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        playerId,
+        challenge: day.day,
+        recordHistogram: true,
+      }),
+    }).catch(() => {
+      // Best-effort only.
+    });
+  }, [day.day, recordAttempt]);
+
   const finishAttempt = useCallback(
     (res: Omit<ResultData, "shareText">) => {
       const shareText = formatShareText(res.story);
@@ -204,13 +236,16 @@ export default function DaySession({
       // Persisted only — the per-challenge history lives in ChallengeView
       // (below the lists), which refreshes off the changed event.
       saveAttempt(summary);
+      // The player's own attempt count: one per saved attempt, all
+      // challenges, win or lose.
+      recordAttemptCount();
       // A loss on a list challenge gets a post-session failure check:
       // the focus judge runs after the conversation, never during it.
       if ((day.day === 1 || day.day === 2) && res.won !== true) {
         recordFailure();
       }
     },
-    [day, recordAttempt, recordFailure],
+    [day, recordAttempt, recordAttemptCount, recordFailure],
   );
 
   /**
@@ -650,6 +685,7 @@ export default function DaySession({
     setToolCalls([]);
     transcriptRef.current = [];
     toolCallsRef.current = [];
+    attemptCountedRef.current = false;
     endedEarlyRef.current = false;
     setSecondsLeft(day.durationSeconds);
     setPhase("starting");
@@ -892,6 +928,7 @@ export default function DaySession({
     setToolCalls([]);
     transcriptRef.current = [];
     toolCallsRef.current = [];
+    attemptCountedRef.current = false;
     setError(null);
     setPhase("idle");
   }, []);

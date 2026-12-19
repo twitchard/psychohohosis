@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getServerClient, isKeyConfigured, JUDGE_MODEL } from "@/lib/gemini-server";
 import { focusListForDay, focusPrompt, parseFocusPerson } from "@/lib/fail-focus";
 import { recordNaughtyFailure, recordRehabFailure } from "@/lib/fail-store";
+import { recordTargetAttempt } from "@/lib/attempt-store";
 import type { TranscriptTurn } from "@/lib/scoring";
 
 // Always fresh — recording must never be served from a stale cache.
@@ -89,8 +90,13 @@ export async function POST(request: Request) {
     }
     if (day === 1) {
       await recordRehabFailure(person, playerId);
+      // Attempt count for this villain: one per loss. The matching
+      // INCR for a win lives in the tools route; a session reaches
+      // exactly one of the two, so attempts = wins + failures.
+      await recordTargetAttempt("rehab", person);
     } else {
       await recordNaughtyFailure(person, playerId);
+      await recordTargetAttempt("naughty", person);
     }
     return NextResponse.json({ recorded: true, person });
   } catch (err) {
