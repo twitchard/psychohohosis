@@ -678,3 +678,23 @@ Verified: `npm run build` passes; zero `fire_santa`/`FIRE_SANTA` refs in src; re
     end for scoring, then discarded). The transcript is visible in the
     app UI. If server-side transcript logging is needed later, it wants
     a POST from the client at session end.
+
+## 2026-12-19 ~00:08 CST — Client error reporter + function_call receipt log
+- New: /api/client-errors (POST) + ClientErrorReporter (mounted in the
+  root layout). Listens for window "error" and "unhandledrejection" and
+  POSTs them to the server (sendBeacon, fetch fallback, deduped 5s), where
+  they are console.log'd as [client-error] lines into Vercel's Runtime
+  Logs. This is for debugging on mobile Safari, which has no dev tools.
+  The route always returns 200 and never throws, so the reporter can
+  never break the game.
+- New: live-client logs the function_call receipt. handleFunctionCall now
+  POSTs { type: "function_call", name, args, callId } to /api/client-errors
+  FIRST, before onToolCall and before the fetch to /api/tools (either of
+  which can fail and leave no server trace). The route logs these as
+  [client] function_call <name> args=<json>. This is what makes the
+  server logs definitive for the terminate_santa question: a [client]
+  function_call line with no following [tools] line means the model DID
+  call the tool and the client failed to forward it; no [client] line at
+  all means the event never reached this client. (DaySession's onToolCall
+  is a no-op, so it is not a throw source; the fetch is try/caught, so a
+  failed POST becomes a result.error, not an uncaught error.)

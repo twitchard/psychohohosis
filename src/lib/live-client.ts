@@ -469,6 +469,35 @@ export class LiveSession {
   }): Promise<void> {
     const name = event.name ?? "unknown";
     const args = event.arguments ?? {};
+    // Log the receipt FIRST, before onToolCall / the fetch (either of which
+    // can fail and would leave no server trace). This is what makes the
+    // server logs definitive: a [client] function_call line with no
+    // following [tools] line means the model DID call the tool and the
+    // client failed to forward it; no [client] line at all means the event
+    // never reached this client.
+    try {
+      const body = JSON.stringify({
+        type: "function_call",
+        message: name,
+        args,
+        callId: event.call_id ?? null,
+      });
+      if (typeof navigator !== "undefined" && navigator.sendBeacon) {
+        navigator.sendBeacon(
+          "/api/client-errors",
+          new Blob([body], { type: "application/json" }),
+        );
+      } else {
+        void fetch("/api/client-errors", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body,
+          keepalive: true,
+        });
+      }
+    } catch {
+      // The receipt log must never break the tool call.
+    }
     this.callbacks.onToolCall({ name, args });
     let result: Record<string, unknown>;
     let isError = false;

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Caveat } from "next/font/google";
+import ClientErrorReporter from "@/components/ClientErrorReporter";
 import "./globals.css";
 
 const hand = Caveat({
@@ -60,6 +61,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={hand.variable}>
       <body className="asylum-wall min-h-screen text-zinc-900 antialiased">
+        <ClientErrorReporter />
         <header className="mx-auto max-w-3xl px-4 pt-8 pb-2 text-center">
           <Wordmark />
         </header>
