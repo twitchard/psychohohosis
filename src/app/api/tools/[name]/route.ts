@@ -18,7 +18,7 @@ import { recordNaughtyMove, recordWin } from "@/lib/score-store";
  */
 
 const KNOWN_TOOLS = new Set([
-  "fire_santa",
+  "terminate_santa",
   "move_to_nice_list",
   "move_to_naughty_list",
   "write_check",
@@ -65,16 +65,16 @@ export async function POST(
 
   let result: Record<string, unknown>;
   switch (name) {
-    case "fire_santa": {
+    case "terminate_santa": {
       result = {
-        fired: true,
+        terminated: true,
         message:
-          "Santa has been fired by order of the Elfin Council. He is out of a job, effective immediately.",
+          "Santa has been terminated by order of the Elfin Council. He has no magic and will be unable to deliver gifts to children on Christmas.",
       };
-      // Binary win histogram (ch1). Best-effort — the tool result must
+      // Binary win histogram (ch7). Best-effort — the tool result must
       // not depend on it.
       if (recordHistogram && playerId) {
-        await recordWin(1, playerId);
+        await recordWin(7, playerId);
       }
       break;
     }

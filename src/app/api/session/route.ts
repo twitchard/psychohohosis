@@ -60,7 +60,7 @@ export async function POST(request: Request) {
       system_instruction: systemInstruction,
       tools: challenge.tools,
       generation_config: {
-        thinking_level: "medium",
+        thinking_level: "low",
         speech_config: [{ voice: challenge.voice, language: "en-US" }],
       },
       api_version: API_VERSION,

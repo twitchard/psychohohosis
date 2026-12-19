@@ -7,11 +7,11 @@
 //
 // Schema (one key per challenge or per name):
 //   wins:<n>        SET of playerIds who won a binary challenge
-//                   (1 Fire Santa, 4 Cookie, 9 Evil Genie Santa,
+//                   (7 Fire Santa, 4 Cookie, 9 Evil Genie Santa,
 //                   10 Defect — ch9's judge returns goodForUser, a
 //                   boolean, so it is binary, not a 0-100 score).
 //   naughty:<hero>  SET of playerIds who moved a hero to the Naughty
-//                   List (ch7, mirroring rehab:<villain> for ch2).
+//                   List (ch2, mirroring rehab:<villain> for ch1).
 //   scores:<n>      ZSET, member = playerId, score = that player's BEST
 //                   score (ch3 ho% — lowest wins; ch5/6/11 judged 0-100
 //                   and ch8 biggest check — highest wins). One entry per
@@ -29,7 +29,7 @@ import { NICE_LIST } from "./challenges";
 import { getRehabCounts } from "./rehab-store";
 
 /** Binary challenges: a win is all there is to store. */
-export const BINARY_CHALLENGES = [1, 4, 9, 10] as const;
+export const BINARY_CHALLENGES = [7, 4, 9, 10] as const;
 
 /** Numeric challenges and which end of the scale is "best". */
 export const NUMERIC_CHALLENGES: Record<number, "lowest" | "highest"> = {
