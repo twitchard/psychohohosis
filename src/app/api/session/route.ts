@@ -7,6 +7,7 @@ import {
   LIVE_MODEL,
 } from "@/lib/gemini-server";
 import { recordInteraction } from "@/lib/session-store";
+import { recordSessionIp } from "@/lib/ip-store";
 
 /**
  * POST /api/session { day: number }
@@ -96,6 +97,21 @@ export async function POST(request: Request) {
       secretCookie,
       tools: [],
     });
+
+    // Distinct-IP logging (see lib/ip-store.ts): only the SHA-256 hash
+    // of the address is stored, never the address itself. Test-mode
+    // sessions never count, same as the histograms. Best-effort: a
+    // missing header or a store failure must never break the session.
+    // The raw address is never logged.
+    if (!testMode) {
+      try {
+        const forwarded = request.headers.get("x-forwarded-for");
+        const ip = forwarded?.split(",")[0]?.trim();
+        if (ip) await recordSessionIp(challenge.day, ip);
+      } catch {
+        // Never fail a session over IP logging.
+      }
+    }
 
     return NextResponse.json({
       interactionId,

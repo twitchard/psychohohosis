@@ -794,3 +794,38 @@ Why new counters: the histograms are SETs of distinct playerIds, so a player who
 ## Files for the next push (this build)
 
 New files: `src/lib/attempt-store.ts`, `src/app/api/attempt-counts/route.ts`. Changed: `src/app/api/tools/[name]/route.ts`, `src/app/api/fail-focus/route.ts`, `src/components/DaySession.tsx`, `src/components/ChallengeView.tsx`, `src/components/StatTooltip.tsx`, `src/components/PastChallenges.tsx`, `BUILD_NOTES.md`. (Plus the unpushed files from the earlier builds listed above.)
+
+## Dec 19, 2026 — Distinct-IP logging (STAGED, NOT PUSHED)
+
+Richard (Dec 19, 12:07 CST): "can I log distinct ips? I would like to know." Built as proposed — hash-only, per-challenge + global sets, a counts endpoint, no UI — locally and verified, staged only, NOT pushed, NOT deployed.
+
+### 1. Store: `src/lib/ip-store.ts`
+- Same KV-or-in-memory-fallback pattern as rehab-store.ts / fail-store.ts / attempt-store.ts (lazy `@vercel/kv`, both env-var pairs, never throws). No new env vars, no new services.
+- Privacy: ONLY a SHA-256 hash of the IP is ever stored (`hashIp`, `node:crypto`). The raw address is never written to Redis, never logged, and never appears in a test fixture — tests use the TEST-NET documentation ranges 203.0.113.x / 198.51.100.x / 2001:db8::/32.
+- Schema (one Redis SET per key, members = IP hashes, count = set size):
+  - `ips:day:<n>` — distinct IPs that started a session on challenge n
+  - `ips:all` — distinct IPs that started any session
+- `recordSessionIp(day, ip)` hashes first, SADDs both sets, no-ops on a blank address or a day outside 1–11. `getIpCounts()` returns `{ byDay: { "1": n, … "11": n }, total: n }`.
+
+### 2. Recording point: `src/app/api/session/route.ts`
+- After the interaction is created and the token minted, next to `recordInteraction`: reads `x-forwarded-for` (first entry when comma-separated), records only when `testMode` is false — the same exclusion as the histograms and attempt counts, so tester sessions never count. A missing/unparseable header records nothing; the recording is wrapped so it can never fail the session, and the raw address is never logged.
+- Deliberately NOT recorded earlier (e.g. before the Gemini call): a session that fails to start is not a play, so failed attempts don't pollute the counts. Consequence, verified below: when session creation itself fails, nothing is recorded.
+
+### 3. Read path: `GET /api/ip-counts` (new route)
+- Returns `{ byDay, total }` exactly as `getIpCounts()` shapes it. No existing endpoint was touched. No UI display yet — counts endpoint only, for Richard to query.
+
+### 4. Accuracy caveat (told to Richard when the feature was proposed)
+- An IP is a rough proxy for a person. Shared NAT (one household, one office, one CGNAT exit) undercounts — several players behind one address look like one. Mobile networks and VPNs overcount — one player whose address rotates looks like several. Best read alongside the player-ID counts, not instead of them.
+
+### Verification (local only)
+- `npm run build` passes (TypeScript clean; new route `/api/ip-counts` listed, dynamic).
+- Unit tests (`/tmp/test-ip-store.mjs`, node type-stripping, no network): **15/15 pass** — same IP twice counts once, different IPs count separately, same IP on two days counts 1 per day and 1 globally, hashing is deterministic SHA-256 of the trimmed address (64 lowercase hex, never contains the raw IP), IPv6 documentation address records, blank IP / day 0/12/99 record nothing, untouched days read 0, `byDay` has keys 1–11.
+- Route-level tests (`/tmp/test-ip-route-stub.mjs`, real route handler, only the Gemini client stubbed): **18/18 pass** — session creation through the real `POST /api/session` code records the hash (day 1 = 1, total = 1); second session from the same IP stays 1; comma-separated header counts the first entry only (203.0.113.42 counted, 198.51.100.9 ignored); same IP on day 2 counts 1 there with total unchanged; test-mode session and missing-header session both succeed and record nothing; unknown day is 400 and records nothing; endpoint shape stable. The stub exists because this session's egress proxy denies generativelanguage.googleapis.com (`policy_denied`, detail `proactivity_read_only_preparation`) — the same block the attempts build hit for its judge stub — so the real interaction creation could not run from here; the header → hash → store wiring is what this test covers.
+- Live prod server (`next start`, port 3100): `GET /api/ip-counts` returns all zeros with the stable shape; homepage 200. Six real `POST /api/session` attempts (varied headers, test mode, missing header) all failed at the Gemini call with the egress 403 above — and the counts stayed at 0 through all of them, which verifies the negative path: a failed session never pollutes the counts, and the 502 return is unaffected by the logging. The positive path against the real Gemini API is NOT verified from this VM: re-run `/tmp/test-ip-live.mjs` (same checks as the stub test, against the live server) from an environment where the Gemini call succeeds — it expects session creation to return 200 with an interactionId and the counts to move 0 → 1 → 2 as above. Server log grep confirms 0 occurrences of any test IP — no raw address is logged anywhere.
+- NOT verified: a real voice session end-to-end (needs a live mic + the real key — the recording happens at session creation, before any audio flows, so a played session adds nothing to this feature's verification beyond what the session-creation check covers). The local test counts lived only in the dev servers' in-memory stores and are gone now; production counts start at zero until real sessions record (Upstash Redis is provisioned, so they will persist).
+- NOT pushed, NOT deployed — staged locally per the build-locally rule. Push manifest (`~/workspace/voice-ai-rebuild/psycho-push-text.txt`) updated to 50 entries (+2).
+- No character prompt, tool description, voice, thinking level, or histogram key touched. Cruella's seeded counts and all existing histogram keys untouched.
+
+## Files for the next push (this build)
+
+New files: `src/lib/ip-store.ts`, `src/app/api/ip-counts/route.ts`. Changed: `src/app/api/session/route.ts`, `BUILD_NOTES.md`. (Plus the unpushed files from the earlier builds listed above.)
