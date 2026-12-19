@@ -1077,7 +1077,7 @@ export default function DaySession({
           <h3 className="font-bold">Transcript</h3>
           {transcript.length === 0 ? (
             <p className="mt-2 text-sm text-zinc-500">
-              The character will greet you first — just start talking.
+              Say something to start — the character is listening.
             </p>
           ) : (
             <ul className="mt-2 space-y-2 text-sm">
