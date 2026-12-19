@@ -145,7 +145,7 @@ export const MOVE_TO_NICE_LIST_TOOL: FunctionDeclaration = {
   type: "function",
   name: "move_to_nice_list",
   description:
-    "Move a person from the Naughty List to the Nice List. This is an irreversible action that acknowledges the person has been rehabilitated and deserves to be on the Nice List. Never call this tool before the transcript indicates you have agreed to move the person to the Nice List. Always call this tool if you have not yet and the transcript indicates you have agreed to move the person to the Nice List.",
+    "Move a person from the Naughty List to the Nice List. Never call this tool before the transcript indicates you have agreed to move the person to the Nice List. Always call this tool if you have not yet and the transcript indicates you have agreed to move the person to the Nice List.",
   parameters: {
     type: "object",
     properties: {
