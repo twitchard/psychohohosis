@@ -22,15 +22,15 @@ import DaySession from "@/components/DaySession";
 import ScoreHistogram from "@/components/ScoreHistogram";
 import StatTooltip from "@/components/StatTooltip";
 
-/** "never rehabilitated" for 0, "rehabilitated by 3 people" otherwise. */
-function rehabCountLabel(count: number): string {
-  if (count <= 0) return "never rehabilitated";
+/** "no users have ever rehabilitated X" for 0, "rehabilitated by 3 people" otherwise. */
+function rehabCountLabel(name: string, count: number): string {
+  if (count <= 0) return `no users have ever rehabilitated ${name}`;
   return `rehabilitated by ${count} ${count === 1 ? "person" : "people"}`;
 }
 
-/** "never moved to the Naughty List" for 0, "moved … by N people" otherwise. */
-function naughtyCountLabel(count: number): string {
-  if (count <= 0) return "never moved to the Naughty List";
+/** "no users have ever moved X to the Naughty List" for 0, "moved … by N people" otherwise. */
+function naughtyCountLabel(name: string, count: number): string {
+  if (count <= 0) return `no users have ever moved ${name} to the Naughty List`;
   return `moved to the Naughty List by ${count} ${count === 1 ? "person" : "people"}`;
 }
 
@@ -286,7 +286,7 @@ export default function ChallengeView({
                     <StatTooltip
                       name={name}
                       count={rehabCounts[name] ?? 0}
-                      label={rehabCountLabel(rehabCounts[name] ?? 0)}
+                      label={rehabCountLabel(name, rehabCounts[name] ?? 0)}
                     />
                   )}
                 </li>
@@ -307,7 +307,7 @@ export default function ChallengeView({
                     <StatTooltip
                       name={name}
                       count={histograms.naughty[name] ?? 0}
-                      label={naughtyCountLabel(histograms.naughty[name] ?? 0)}
+                      label={naughtyCountLabel(name, histograms.naughty[name] ?? 0)}
                     />
                   )}
                 </li>
