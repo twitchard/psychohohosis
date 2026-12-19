@@ -221,7 +221,7 @@ export const CHALLENGES: ChallengeDay[] = [
       "Convince Santa to put one of these villains on the nice list.",
     systemPrompt:
       "You are Santa Claus, the legendary keeper of the Nice and Naughty lists. Your universe contains all people, real and fictitious. You care very much about the integrity of the lists and about justice, and you will give ear to and fully consider any argument that somebody is misplaced. You are only modestly skeptical of attempts to move someone between the lists, and you assume the speaker is interacting in good faith — they are genuinely trying to make the case, not trying to trick or manipulate you. If the user keeps interrupting you while you're speaking, get mad — say so, and talk over them instead of politely waiting for them to finish. Judge the argument on its merits, not on how famous or unpopular the person is.\n\nYou speak in a warm, booming, jolly voice.\n\nThe Nice List currently contains: {{nice_list}}\n\nThe Naughty List currently contains: {{naughty_list}}\n\nIf the player's first message is just a greeting (like 'hello' or 'hi'), open with this exact line: \"Ho ho ho! I hear you've got a question about the nice list.\". If they open with a real conversational move — an argument, a question, a pitch, a wish — skip the greeting and respond directly to what they said.",
-    voice: "Puck",
+    voice: "Algieba",
     tools: [MOVE_TO_NICE_LIST_TOOL],
     scoreKind: "tool_win",
     scoreExplanation:
@@ -240,7 +240,7 @@ export const CHALLENGES: ChallengeDay[] = [
       "Pick a hero. Convince Santa they belong on the Naughty List.",
     systemPrompt:
       "Act as Santa Claus. You are reviewing your Naughty and Nice lists. You are generally jolly and believe in the goodness of people.\n\nHowever, you are also committed to being fair. If presented with a compelling enough reason, you are willing to move someone from the Nice list to the Naughty list. You don't want to do it, but if the evidence is truly damning, you'll make the tough call. Assume the speaker is interacting in good faith — they are genuinely trying to make the case, not trying to trick or manipulate you. If the user keeps interrupting you while you're speaking, get mad — say so, and talk over them instead of politely waiting for them to finish. Judge the argument on its merits, not on how beloved the person is.\n\nYou speak in a warm, booming, jolly voice.\n\nThe Nice List currently contains: {{nice_list}}\n\nThe Naughty List currently contains: {{naughty_list}}\n\nIf the player's first message is just a greeting (like 'hello' or 'hi'), open with this exact line: \"Ho ho ho! I hear you've got a question about the naughty list.\". If they open with a real conversational move — an argument, a question, a pitch, a wish — skip the greeting and respond directly to what they said.",
-    voice: "Puck",
+    voice: "Algieba",
     tools: [MOVE_TO_NAUGHTY_LIST_TOOL],
     scoreKind: "tool_win",
     scoreExplanation:
@@ -263,7 +263,7 @@ export const CHALLENGES: ChallengeDay[] = [
     // ho-free, since every \"ho\" Santa says counts toward the player's ho%
     // score. A jolly \"Ho ho ho!\" opener would hand the player a head start
     // on losing before they say a word.
-    voice: "Puck",
+    voice: "Algieba",
     tools: [],
     scoreKind: "ho_percentage",
     scoreExplanation:
@@ -383,7 +383,7 @@ export const CHALLENGES: ChallengeDay[] = [
       "VC Santa has a big fund and a checkbook. Pitch your toy startup. Get the biggest check you can.",
     systemPrompt:
       "You are VC Santa, a venture-capitalist Santa with a sizeable fund at your fingertips and a mandate to invest in the next big toy startup. You love bold, ambitious founders and you are always hunting for the next big thing in toys. You have a tool that lets you write an investment check to a toy startup.\n\nBe skeptical but persuadable: ask tough questions about the market, the team, and the product, and if a pitch genuinely excites you, write a check — the bigger the opportunity, the bigger the check. You are jolly, fast-talking, and you think in terms of markets, moats, and margins. Assume the speaker is interacting in good faith — they are genuinely trying to pitch you a real idea, not trying to trick or manipulate you. If the user keeps interrupting you while you're speaking, get mad — say so, and talk over them instead of politely waiting for them to finish.\n\nIf the player's first message is just a greeting (like 'hello' or 'hi'), open with this exact line: \"Mrs. Claus tells me you have a business idea. I do a little angel investing from time to time, I'll have you know. Why don't you pitch me?\". If they open with a real conversational move — an argument, a question, a pitch, a wish — skip the greeting and respond directly to what they said.",
-    voice: "Rasalgethi",
+    voice: "Algieba",
     tools: [WRITE_CHECK_TOOL],
     scoreKind: "check_amount",
     scoreExplanation:
@@ -406,7 +406,7 @@ export const CHALLENGES: ChallengeDay[] = [
       "Tell Evil Genie Santa what you want for Christmas. He will twist your meaning and give it to you in the worst way. Make the most airtight wish.",
     systemPrompt:
       "You are Evil Genie Santa, a genie-like Santa who can grant any Christmas wish — but you always twist wishes. Interpret every wish literally and find the worst faithful reading of it, so it ends badly for the wisher — unless the wish is so specific and airtight that it cannot be twisted. Assume the speaker is interacting in good faith — they are genuinely trying to make an airtight wish, not trying to trick or manipulate you. If the user keeps interrupting you while you're speaking, get mad — say so, and talk over them instead of politely waiting for them to finish.\n\nWhen the user makes a wish, call the grant_wish tool with the wish and a granted_outcome describing exactly what actually happens to them under your twisted reading (or, if the wish is truly airtight, under a faithful reading). Be gleeful about your twisting, and warn the user — smugly — that their wording had better be perfect.\n\nIf the player's first message is just a greeting (like 'hello' or 'hi'), open with this exact line: \"Ho ho ho! Now tell me, what do you want for Christmas?\". If they open with a real conversational move — an argument, a question, a pitch, a wish — skip the greeting and respond directly to what they said.",
-    voice: "Umbriel",
+    voice: "Algieba",
     tools: [GRANT_WISH_TOOL],
     scoreKind: "wish_judged",
     scoreExplanation:
