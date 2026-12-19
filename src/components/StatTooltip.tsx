@@ -15,11 +15,14 @@ function filledBars(count: number): number {
 
 /** A histogram stat behind a little graph icon. Hover (desktop) or tap
  *  (phone) pops up the exact count; the icon's filled bars show how
- *  frequent it is without opening anything. */
+ *  frequent it is without opening anything. The bars track the SUCCESS
+ *  count only; the failure count, when present, is a second line in the
+ *  popup. */
 export default function StatTooltip({
   label,
   count,
   name,
+  failLabel,
 }: {
   /** The exact count text for the popup, e.g. "rehabilitated by 3 people". */
   label: string;
@@ -27,6 +30,8 @@ export default function StatTooltip({
   count: number;
   /** The list entry this stat belongs to, for the accessible label. */
   name: string;
+  /** Optional second popup line, e.g. "3 people have tried and failed". */
+  failLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement>(null);
@@ -117,9 +122,14 @@ export default function StatTooltip({
       {open && (
         <span
           role="tooltip"
-          className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 rounded-lg bg-zinc-800 px-2.5 py-1.5 text-xs whitespace-nowrap text-white shadow-lg"
+          className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 rounded-lg bg-zinc-800 px-2.5 py-1.5 text-xs text-white shadow-lg"
         >
-          {label}
+          <span className="block whitespace-nowrap">{label}</span>
+          {failLabel && (
+            <span className="block whitespace-nowrap text-zinc-300">
+              {failLabel}
+            </span>
+          )}
         </span>
       )}
     </span>

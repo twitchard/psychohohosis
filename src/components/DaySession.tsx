@@ -137,6 +137,44 @@ export default function DaySession({
     }
   }, []);
 
+  /**
+   * Record this attempt's contribution to the failure histogram
+   * (POST /api/fail-focus). Fire-and-forget, like recordScore: a
+   * recording failure must never block the result screen. Only for the
+   * two list challenges (days 1 and 2), only when the move tool did NOT
+   * fire — a win is recorded in the tools route instead, and a player
+   * who fails and later succeeds is in both sets, as intended. The
+   * server identifies the focus person from the transcript after the
+   * conversation is over; this is NOT a tool call. Tester sessions never
+   * record (recordAttempt is false). Called from finishAttempt, after
+   * the attempt is saved.
+   *
+   * An attempt with no transcript has no focus to identify, and a
+   * session where the move tool fired at all (even with an error result)
+   * means the player did convince Santa — that is not a failure.
+   */
+  const recordFailure = useCallback(() => {
+    if (!recordAttempt) return;
+    if (day.day !== 1 && day.day !== 2) return;
+    const playerId = getPlayerId();
+    if (!playerId) return;
+    if (transcriptRef.current.length === 0) return;
+    const winTool = day.tools[0]?.name ?? "";
+    if (toolCallsRef.current.some((c) => c.name === winTool)) return;
+    void fetch("/api/fail-focus", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        day: day.day,
+        transcript: transcriptRef.current,
+        playerId,
+        recordHistogram: true,
+      }),
+    }).catch(() => {
+      // Best-effort only.
+    });
+  }, [day, recordAttempt]);
+
   const finishAttempt = useCallback(
     (res: Omit<ResultData, "shareText">) => {
       const shareText = formatShareText(res.story);
@@ -160,8 +198,13 @@ export default function DaySession({
       // Persisted only — the per-challenge history lives in ChallengeView
       // (below the lists), which refreshes off the changed event.
       saveAttempt(summary);
+      // A loss on a list challenge gets a post-session failure check:
+      // the focus judge runs after the conversation, never during it.
+      if ((day.day === 1 || day.day === 2) && res.won !== true) {
+        recordFailure();
+      }
     },
-    [day, recordAttempt],
+    [day, recordAttempt, recordFailure],
   );
 
   /**

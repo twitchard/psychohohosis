@@ -34,6 +34,21 @@ function naughtyCountLabel(name: string, count: number): string {
   return `moved to the Naughty List by ${count} ${count === 1 ? "person" : "people"}`;
 }
 
+/** The failure line for a tooltip, next to the success count. "3 people
+ *  have tried and failed" when anyone failed; "no one has tried yet"
+ *  when nobody has done anything at all; nothing when people have
+ *  succeeded but nobody has failed (a bare "0 people tried" is noise).
+ *  Returns undefined when there is no failure line to show. */
+function failCountLabel(
+  successCount: number,
+  failCount: number,
+): string | undefined {
+  if (failCount > 0)
+    return `${failCount} ${failCount === 1 ? "person has" : "people have"} tried and failed`;
+  if (successCount <= 0) return "no one has tried yet";
+  return undefined;
+}
+
 export default function ChallengeView({
   day,
   recordAttempt = true,
@@ -110,6 +125,46 @@ export default function ChallengeView({
         })
         .catch(() => {
           // Histograms are decorative; ignore fetch failures.
+        });
+    };
+    load();
+    const onAttempt = () => {
+      refetchTimer = setTimeout(load, 2000);
+    };
+    window.addEventListener(ATTEMPTS_CHANGED_EVENT, onAttempt);
+    return () => {
+      cancelled = true;
+      if (refetchTimer) clearTimeout(refetchTimer);
+      window.removeEventListener(ATTEMPTS_CHANGED_EVENT, onAttempt);
+    };
+  }, [day.day]);
+  // Failure histogram for the two list challenges (days 1 and 2): how
+  // many distinct people tried and failed to move each person. Same
+  // delayed refetch after your own attempt — the focus judge runs after
+  // the session ends, so the count lands a moment after the result.
+  const [failCounts, setFailCounts] = useState<{
+    rehabFail: Record<string, number>;
+    naughtyFail: Record<string, number>;
+  } | null>(null);
+  useEffect(() => {
+    if (day.day !== 1 && day.day !== 2) return;
+    let cancelled = false;
+    let refetchTimer: ReturnType<typeof setTimeout> | null = null;
+    const load = () => {
+      fetch("/api/fail-counts")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!cancelled && data && typeof data === "object") {
+            setFailCounts(
+              data as {
+                rehabFail: Record<string, number>;
+                naughtyFail: Record<string, number>;
+              },
+            );
+          }
+        })
+        .catch(() => {
+          // Counts are decorative; ignore fetch failures.
         });
     };
     load();
@@ -287,6 +342,14 @@ export default function ChallengeView({
                       name={name}
                       count={rehabCounts[name] ?? 0}
                       label={rehabCountLabel(name, rehabCounts[name] ?? 0)}
+                      failLabel={
+                        failCounts
+                          ? failCountLabel(
+                              rehabCounts[name] ?? 0,
+                              failCounts.rehabFail[name] ?? 0,
+                            )
+                          : undefined
+                      }
                     />
                   )}
                 </li>
@@ -308,6 +371,14 @@ export default function ChallengeView({
                       name={name}
                       count={histograms.naughty[name] ?? 0}
                       label={naughtyCountLabel(name, histograms.naughty[name] ?? 0)}
+                      failLabel={
+                        failCounts
+                          ? failCountLabel(
+                              histograms.naughty[name] ?? 0,
+                              failCounts.naughtyFail[name] ?? 0,
+                            )
+                          : undefined
+                      }
                     />
                   )}
                 </li>
