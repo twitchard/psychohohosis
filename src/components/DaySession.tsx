@@ -273,8 +273,8 @@ export default function DaySession({
               ? ` — ${call.args.reason}`
               : "";
           const story =
-            winTool === "terminate_santa"
-              ? "I got the High Elf to terminate Santa."
+            winTool === "dismiss_santa"
+              ? "I got the High Elf to dismiss Santa."
               : winTool === "move_to_nice_list"
                 ? `I got Santa to move ${name} to the Nice List${reason}.`
                 : winTool === "renounce_santa"
@@ -291,8 +291,8 @@ export default function DaySession({
           });
         } else {
           const story =
-            winTool === "terminate_santa"
-              ? "The High Elf wouldn't terminate Santa."
+            winTool === "dismiss_santa"
+              ? "The High Elf wouldn't dismiss Santa."
               : winTool === "move_to_nice_list"
                 ? "Santa wouldn't move anyone to the Nice List."
                 : winTool === "renounce_santa"

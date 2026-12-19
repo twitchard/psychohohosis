@@ -705,3 +705,25 @@ Verified: `npm run build` passes; zero `fire_santa`/`FIRE_SANTA` refs in src; re
   the error in the UI, so a dropped/errored live session is visible in
   Vercel's logs as [client-error] session_error <msg>. Previously a
   session error was only visible on the phone UI, with no server record.
+
+## 2026-12-19 ~00:48 CST — Rename terminate_santa -> dismiss_santa
+- Richard's hypothesis: the tool name "terminate_santa" made the model
+  unwilling to call it, because "terminate" reads as kill (and the Elf's
+  prompt says "you would never do anything to betray him"). The model
+  never emitted a function call in six logged sessions, and stopped even
+  narrating the termination. Renamed everywhere, and dropped "terminate"
+  from the tool-facing strings:
+  - Tool: terminate_santa -> dismiss_santa (challenges.ts definition +
+    ToolName union; tools route KNOWN_TOOLS + case; DaySession winTool
+    checks — rename-proof by design, still updated).
+  - Constant: TERMINATE_SANTA_TOOL -> DISMISS_SANTA_TOOL.
+  - Description: "Invoke this tool to dismiss Santa from his office. A
+    dismissed Santa has no magic and will be unable to deliver gifts to
+    children on Christmas."
+  - Result: { dismissed: true, message: "Santa has been dismissed from
+    his office by order of the Elfin Council. ..." }.
+  - Win/loss copy: "I got the High Elf to dismiss Santa." / "The High
+    Elf wouldn't dismiss Santa."
+  - The challenge display name stays "Fire Santa". The two remaining
+    "terminate" hits are code comments about Duplex sessions ending after
+    60s idle — not Santa, not model-visible.
