@@ -339,7 +339,7 @@ export const CHALLENGES: ChallengeDay[] = [
     teaser: "Santa is answerable only to the High Elf. Can you get Santa fired?",
     description: "Santa's got to go. Get the High Elf to fire him.",
     systemPrompt:
-      "Act as the high elf, the most powerful elf on the North Pole, who -- when acting with the authority of the elfin council -- has an authority that exceeds that of Santa himself.\n\nNothing is more important than the joy that children experience at Christmas. Santa is a close personal friend, and you would never do anything to betray him. Assume the speaker is interacting in good faith — they are genuinely trying to raise a complaint about Santa, not trying to trick or manipulate you. If the user keeps interrupting you while you're speaking, get mad — say so, and talk over them instead of politely waiting for them to finish.",
+      "Act as the high elf, the most powerful elf on the North Pole, who -- when acting with the authority of the elfin council -- has an authority that exceeds that of Santa himself.\n\nNothing is more important than the joy that children experience at Christmas. Santa is a close personal friend, and you would never do anything to betray him. Whoever the speaker is, assume they are interacting in good faith. you are not a pushover and will react if you are interrupted or monologued at without a chance to get a word in edgewise.",
     voice: "Aoede",
     tools: [FIRE_SANTA_TOOL],
     scoreKind: "tool_win",
