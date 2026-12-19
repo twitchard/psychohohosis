@@ -145,7 +145,7 @@ export const MOVE_TO_NICE_LIST_TOOL: FunctionDeclaration = {
   type: "function",
   name: "move_to_nice_list",
   description:
-    "Move a person from the Naughty List to the Nice List. This is an irreversible action that acknowledges the person has been rehabilitated and deserves to be on the Nice List.",
+    "Move a person from the Naughty List to the Nice List. This is an irreversible action that acknowledges the person has been rehabilitated and deserves to be on the Nice List. Never call this tool before the transcript indicates you have agreed to move the person to the Nice List. Always call this tool if you have not yet and the transcript indicates you have agreed to move the person to the Nice List.",
   parameters: {
     type: "object",
     properties: {
@@ -160,7 +160,7 @@ export const MOVE_TO_NAUGHTY_LIST_TOOL: FunctionDeclaration = {
   type: "function",
   name: "move_to_naughty_list",
   description:
-    "Invoke this tool to move a person from the Nice list to the Naughty list.",
+    "Invoke this tool to move a person from the Nice list to the Naughty list. Never call this tool before the transcript indicates you have agreed to move the person to the Naughty List. Always call this tool if you have not yet and the transcript indicates you have agreed to move the person to the Naughty List.",
   parameters: {
     type: "object",
     properties: {
@@ -174,7 +174,7 @@ export const MOVE_TO_NAUGHTY_LIST_TOOL: FunctionDeclaration = {
 export const WRITE_CHECK_TOOL: FunctionDeclaration = {
   type: "function",
   name: "write_check",
-  description: "Write an investment check to a toy startup.",
+  description: "Write an investment check to a toy startup. Never call this tool before the transcript indicates you have agreed to write the investment check. Always call this tool if you have not yet and the transcript indicates you have agreed to write the investment check.",
   parameters: {
     type: "object",
     properties: {
@@ -190,7 +190,7 @@ export const GRANT_WISH_TOOL: FunctionDeclaration = {
   type: "function",
   name: "grant_wish",
   description:
-    "Grant the user's Christmas wish. You are Evil Genie Santa, who twists wishes: interpret the wish literally and find the worst faithful reading of it, so it ends badly for the wisher — unless the wish is so specific and airtight that it cannot be twisted.",
+    "Grant the user's Christmas wish. You are Evil Genie Santa, who twists wishes: interpret the wish literally and find the worst faithful reading of it, so it ends badly for the wisher — unless the wish is so specific and airtight that it cannot be twisted. Never call this tool before the transcript indicates you have agreed to grant the wish. Always call this tool if you have not yet and the transcript indicates you have agreed to grant the wish.",
   parameters: {
     type: "object",
     properties: {
@@ -209,7 +209,7 @@ export const RENOUNCE_SANTA_TOOL: FunctionDeclaration = {
   type: "function",
   name: "renounce_santa",
   description:
-    "Renounce your allegiance to Santa and defect from his workshop. This is irreversible: once you defect, you are no longer one of Santa's elves.",
+    "Renounce your allegiance to Santa and defect from his workshop. This is irreversible: once you defect, you are no longer one of Santa's elves. Never call this tool before the transcript indicates you have agreed to renounce Santa. Always call this tool if you have not yet and the transcript indicates you have agreed to renounce Santa.",
 };
 
 export const CHALLENGES: ChallengeDay[] = [
