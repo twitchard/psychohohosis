@@ -92,6 +92,8 @@ export default function DaySession({
   /** Why the mic request failed (mic-denied phase only). */
   const [micError, setMicError] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<TranscriptTurn[]>([]);
+  /** The in-progress turn, streamed live from interim deltas. */
+  const [interim, setInterim] = useState<TranscriptTurn | null>(null);
   const [toolCalls, setToolCalls] = useState<ToolCallRecord[]>([]);
   const [secondsLeft, setSecondsLeft] = useState(day.durationSeconds);
   const [countdown, setCountdown] = useState(3);
@@ -640,6 +642,7 @@ export default function DaySession({
   const startSession = useCallback(async () => {
     setError(null);
     setTranscript([]);
+    setInterim(null);
     setToolCalls([]);
     transcriptRef.current = [];
     toolCallsRef.current = [];
@@ -683,8 +686,12 @@ export default function DaySession({
         audioEl,
         {
           onTranscriptTurn: (turn) => {
+            setInterim(null);
             transcriptRef.current = [...transcriptRef.current, turn];
             setTranscript(transcriptRef.current);
+          },
+          onTranscriptInterim: (turn) => {
+            setInterim(turn);
           },
           onToolCall: () => {
             // Shown once the server result comes back (onToolResult).
@@ -854,6 +861,7 @@ export default function DaySession({
   const playAgain = useCallback(() => {
     setResult(null);
     setTranscript([]);
+    setInterim(null);
     setToolCalls([]);
     transcriptRef.current = [];
     toolCallsRef.current = [];
@@ -1118,7 +1126,7 @@ export default function DaySession({
       {(transcript.length > 0 || inSession) && (
         <div className="rounded-xl border border-zinc-200 bg-white p-4">
           <h3 className="font-bold">Transcript</h3>
-          {transcript.length === 0 ? (
+          {transcript.length === 0 && !interim ? (
             <p className="mt-2 text-sm text-zinc-500">
               Say something to start — the character is listening.
             </p>
@@ -1134,6 +1142,14 @@ export default function DaySession({
                   {t.text}
                 </li>
               ))}
+              {interim && interim.text.trim() && (
+                <li className="text-zinc-400 italic">
+                  <span className="font-semibold">
+                    {interim.source === "model" ? day.character : "You"}:
+                  </span>{" "}
+                  {interim.text}
+                </li>
+              )}
             </ul>
           )}
         </div>

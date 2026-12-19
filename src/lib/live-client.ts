@@ -34,6 +34,11 @@ export interface ToolCallRecord {
 export interface LiveSessionCallbacks {
   /** A final (non-interim) transcript turn completed. */
   onTranscriptTurn: (turn: TranscriptTurn) => void;
+  /** A live interim (in-progress) transcript turn, updated as the model
+   *  or user speaks. Rendered as a lighter preview; replaced by the
+   *  final turn when onTranscriptTurn fires. The stored transcript
+   *  (scoring, judging) only ever receives final turns. */
+  onTranscriptInterim?: (turn: TranscriptTurn) => void;
   /** The model invoked a tool; the server is being asked to execute it. */
   onToolCall: (call: { name: string; args: Record<string, unknown> }) => void;
   /** The server executed the tool and the result was sent to the model. */
@@ -53,6 +58,8 @@ export interface LiveSessionCallbacks {
 interface PendingTranscript {
   source: "user" | "model";
   parts: string[];
+  /** Accumulated interim (in-progress) text for the live preview. */
+  interimText: string;
 }
 
 export interface LiveSessionOptions {
@@ -331,7 +338,24 @@ export class LiveSession {
               pendingTranscripts.set(event.transcript_id, {
                 source: (event.source ?? "model") as "user" | "model",
                 parts: [],
+                interimText: "",
               });
+            } else if (
+              event.event_type === "output.transcript.delta" &&
+              event.transcription_type === "interim" &&
+              event.text
+            ) {
+              // Live preview (the guide's Rolling Captions pattern):
+              // interim deltas are incremental text, accumulated the
+              // same way as final deltas and rendered in a lighter style.
+              const entry = pendingTranscripts.get(event.transcript_id);
+              if (entry) {
+                entry.interimText += event.text as string;
+                this.callbacks.onTranscriptInterim?.({
+                  source: entry.source,
+                  text: entry.interimText,
+                });
+              }
             } else if (
               event.event_type === "output.transcript.delta" &&
               event.transcription_type !== "interim" &&
