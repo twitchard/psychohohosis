@@ -654,3 +654,10 @@ Verified: `npm run build` passes; zero `fire_santa`/`FIRE_SANTA` refs in src; re
   `challenge.thinkingLevel ?? "low"`. All other characters stay "low".
   Verified: day 7 built prompt has no terminate_santa mention; day 3
   thinkingLevel=high; all others default low.
+
+## 2026-12-18 ~23:31 CST — High Elf thinking_level low -> medium
+- **High Elf (day 7) thinkingLevel = "medium"** (one step up from the
+  "low" default), at Richard's direction: more thinking may make it easier
+  for her to actually call terminate_santa instead of narrating the
+  termination in words. Ho Dear stays "high"; all others stay "low".
+  Verified: day 7=medium, day 3=high, days 1/2/11=low (default).
