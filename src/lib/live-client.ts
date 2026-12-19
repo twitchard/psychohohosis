@@ -81,6 +81,14 @@ export class LiveSession {
   private playerId: string;
   private recordHistogram: boolean;
   private watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  private watchdogDeadline: number | null = null;
+  private watchdogRemainingMs: number | null = null;
+  /** Whether the tab is hidden, set by the caller (DaySession). While
+   *  hidden, a dropped connection is not fatal: the session waits for
+   *  the tab to come back and reconnects to the same interaction, and
+   *  the watchdog pauses so a backgrounded tab can't be killed for
+   *  inactivity. See setTabHidden. */
+  private tabHidden = false;
   /** The caller's mic stream — owned by lib/mic.ts, never stopped here. */
   private mediaStream: MediaStream;
   private transport: InteractionWebRTCTransport | null = null;
@@ -130,9 +138,11 @@ export class LiveSession {
   /** Wall-clock backstop: if the session is still alive past maxAgeMs, the
    *  React countdown somehow didn't end it — force-stop and report it so
    *  the UI ends the attempt instead of hanging (and billing) forever. */
-  private armWatchdog(): void {
+  private armWatchdog(delayMs?: number): void {
     if (this.maxAgeMs == null) return;
     this.clearWatchdog();
+    const delay = delayMs ?? this.maxAgeMs;
+    this.watchdogDeadline = Date.now() + delay;
     this.watchdogTimer = setTimeout(() => {
       if (this.stopped) return;
       this.stopped = true;
@@ -140,7 +150,7 @@ export class LiveSession {
         "Session exceeded its maximum length and was stopped.",
       );
       void this.cancel();
-    }, this.maxAgeMs);
+    }, delay);
   }
 
   private clearWatchdog(): void {
@@ -148,6 +158,57 @@ export class LiveSession {
       clearTimeout(this.watchdogTimer);
       this.watchdogTimer = null;
     }
+    this.watchdogDeadline = null;
+  }
+
+  /** Tell the session the tab was hidden or is visible again (the caller
+   *  owns the visibility listener). Hiding pauses the watchdog — the
+   *  remaining time is remembered and the timer is re-armed with it on
+   *  return, so a backgrounded tab loses no session time. The receive
+   *  loop reads tabHidden itself: a connection that drops while hidden
+   *  waits for the tab instead of erroring (see runWithReconnect). */
+  setTabHidden(hidden: boolean): void {
+    if (hidden === this.tabHidden) return;
+    this.tabHidden = hidden;
+    if (hidden) {
+      if (this.watchdogTimer !== null && this.watchdogDeadline !== null) {
+        this.watchdogRemainingMs = Math.max(
+          0,
+          this.watchdogDeadline - Date.now(),
+        );
+        this.clearWatchdog();
+      }
+    } else if (
+      this.watchdogRemainingMs !== null &&
+      this.maxAgeMs !== null
+    ) {
+      const remaining = this.watchdogRemainingMs;
+      this.watchdogRemainingMs = null;
+      this.armWatchdog(remaining);
+    }
+  }
+
+  /** Swap the mic stream — the caller re-acquired it after the old one
+   *  died (e.g. the tab was backgrounded and iOS ended the tracks). The
+   *  next connect uses the new transport; a connection that is still
+   *  alive is unaffected. */
+  replaceMediaStream(stream: MediaStream): void {
+    this.mediaStream = stream;
+    this.transport = new InteractionWebRTCTransport({
+      mediaStream: stream,
+      audioElement: this.audioElement,
+    });
+  }
+
+  /** Wait until the tab is visible again, or the session is stopped.
+   *  Returns true when visible, false when stopped. Polls because a
+   *  backgrounded tab's timers are throttled — the poll only runs when
+   *  the tab does, which is exactly when the wait can end. */
+  private async waitForVisible(): Promise<boolean> {
+    while (this.tabHidden && !this.stopped) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    return !this.stopped;
   }
 
   /** Mute/unmute the microphone without renegotiating WebRTC. */
@@ -224,16 +285,39 @@ export class LiveSession {
   private async runWithReconnect(): Promise<void> {
     const ai = new GoogleGenAI({ apiKey: this.authToken, apiVersion: "v1beta" });
     // A reconnect storm must not spin forever on a broken connection: cap
-    // attempts, then surface an error and stop (mic included).
+    // attempts, then surface an error and stop (mic included). A drop
+    // while the tab is hidden does NOT count against the cap — it is a
+    // backgrounding drop, not a storm; the session waits for the tab and
+    // reconnects to the same interaction (see the hidden branches below).
     const MAX_RECONNECTS = 5;
     let reconnects = 0;
     try {
       while (!this.stopped) {
         let reconnect = false;
-        this.session = await ai.interactions.connect(this.interactionId, {
-          transport: this.transport as InteractionWebRTCTransport,
-          api_version: "v1beta",
-        });
+        // A reconnect forced by a backgrounding drop, not by the server:
+        // skips the cap below.
+        let freeReconnect = false;
+        try {
+          this.session = await ai.interactions.connect(this.interactionId, {
+            transport: this.transport as InteractionWebRTCTransport,
+            api_version: "v1beta",
+          });
+        } catch (err) {
+          if (this.stopped) return;
+          if (this.tabHidden) {
+            // The connect failed while backgrounded (iOS suspends the
+            // tab's network). Wait for the tab and retry — don't end the
+            // attempt for a failure the user never saw.
+            this.callbacks.onReconnecting();
+            const visible = await this.waitForVisible();
+            if (!visible) return;
+            continue;
+          }
+          this.callbacks.onError(
+            `Could not connect to the live session: ${err instanceof Error ? err.message : String(err)}`,
+          );
+          return;
+        }
         // First connection only — reconnects must not restart the
         // challenge timer, which keeps running while reconnecting, and
         // must not re-greet (the conversation already started).
@@ -282,6 +366,23 @@ export class LiveSession {
               this.callbacks.onCompleted();
               return;
             } else if (event.event_type === "error") {
+              if (this.tabHidden) {
+                // Don't end the attempt for a failure while backgrounded;
+                // wait for the tab and reconnect. The error may be stale
+                // (or the interaction may be dead, in which case the
+                // reconnect surfaces the real error instead).
+                this.callbacks.onReconnecting();
+                const visible = await this.waitForVisible();
+                if (!visible) return;
+                reconnect = true;
+                freeReconnect = true;
+                try {
+                  this.session.detach();
+                } catch {
+                  // Ignore.
+                }
+                break;
+              }
               const detail =
                 typeof event.error === "string"
                   ? event.error
@@ -292,19 +393,32 @@ export class LiveSession {
           }
         } catch (err) {
           if (this.stopped) return;
-          this.callbacks.onError(
-            `Live connection dropped: ${err instanceof Error ? err.message : String(err)}`,
-          );
-          return;
+          if (this.tabHidden) {
+            // The connection dropped while the tab was backgrounded (iOS
+            // suspends it). Don't end the attempt — wait for the tab and
+            // reconnect to the same interaction.
+            this.callbacks.onReconnecting();
+            const visible = await this.waitForVisible();
+            if (!visible) return;
+            reconnect = true;
+            freeReconnect = true;
+          } else {
+            this.callbacks.onError(
+              `Live connection dropped: ${err instanceof Error ? err.message : String(err)}`,
+            );
+            return;
+          }
         }
         if (!reconnect) return;
-        reconnects += 1;
-        if (reconnects > MAX_RECONNECTS) {
-          this.callbacks.onError(
-            "Live connection dropped and could not be restored after 5 reconnects.",
-          );
-          void this.cancel();
-          return;
+        if (!freeReconnect) {
+          reconnects += 1;
+          if (reconnects > MAX_RECONNECTS) {
+            this.callbacks.onError(
+              "Live connection dropped and could not be restored after 5 reconnects.",
+            );
+            void this.cancel();
+            return;
+          }
         }
         // Loop: reconnect to the same interaction id with the same transport
         // (media tracks stay alive across reconnects).

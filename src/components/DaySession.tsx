@@ -101,6 +101,8 @@ export default function DaySession({
   const [guess, setGuess] = useState("");
   const [guessError, setGuessError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  /** True while the tab is hidden — pauses both countdowns (see below). */
+  const [tabHidden, setTabHidden] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const liveRef = useRef<LiveSession | null>(null);
@@ -120,6 +122,20 @@ export default function DaySession({
   const endedEarlyRef = useRef(false);
   const phaseRef = useRef<Phase>("idle");
   phaseRef.current = phase;
+  /** How long a hidden tab gets before the session ends (see the
+   *  visibility effect below). Measured in wall-clock time, because a
+   *  backgrounded tab's timers may not fire. */
+  const HIDDEN_GRACE_MS = 20_000;
+  /** When the tab was hidden (null when visible). */
+  const hiddenAtRef = useRef<number | null>(null);
+  /** The grace timer set on hide; cleared on return or unmount. */
+  const graceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearGraceTimer = useCallback(() => {
+    if (graceTimerRef.current !== null) {
+      clearTimeout(graceTimerRef.current);
+      graceTimerRef.current = null;
+    }
+  }, []);
 
   const finishAttempt = useCallback(
     (res: Omit<ResultData, "shareText">) => {
@@ -434,16 +450,46 @@ export default function DaySession({
   );
 
   // Countdown timer. When it hits zero, complete the session — Duplex idle
-  // sessions terminate after 60s, so always end cleanly on time.
+  // sessions terminate after 60s, so always end cleanly on time. Paused
+  // while the tab is hidden (tabHidden): no challenge time is lost to
+  // being on another tab.
   useEffect(() => {
     if (phase !== "live") return;
+    if (tabHidden) return;
     if (secondsLeft <= 0) {
       void endSession(false);
       return;
     }
     const t = setTimeout(() => setSecondsLeft((s) => s - 1), 1000);
     return () => clearTimeout(t);
-  }, [phase, secondsLeft, endSession]);
+  }, [phase, secondsLeft, tabHidden, endSession]);
+
+  // Tab-away grace: switching tabs mid-session must not end the
+  // conversation. On iOS the tab's JS is suspended while hidden, so the
+  // WebRTC connection usually drops and background timers may not fire —
+  // the grace is measured in wall-clock time and checked on return. While
+  // hidden the challenge countdown and the LiveSession watchdog both pause,
+  // so no challenge time is lost. Back within 20s, the session resumes
+  // (LiveSession reconnects to the same interaction if the connection
+  // dropped); past 20s it ends gracefully, as before. The mic is checked
+  // on return and re-acquired before resuming, so a dead mic can't leave
+  // the session connected but deaf — and the countdown stays paused until
+  // the mic is back, so it never ticks while a permission prompt is up.
+  const endForHidden = useCallback(() => {
+    clearGraceTimer();
+    hiddenAtRef.current = null;
+    setTabHidden(false);
+    if (phaseRef.current === "live") {
+      void endSession(true);
+    } else {
+      // Hidden during the handshake: nothing to score yet, just stop.
+      const live = liveRef.current;
+      liveRef.current = null;
+      if (live) void live.cancel();
+      setPhase("idle");
+      setError("Session ended while you were away.");
+    }
+  }, [clearGraceTimer, endSession]);
 
   // If the user navigates away mid-session, the LiveSession would otherwise
   // be orphaned: the interaction keeps accruing audio minutes until Google
@@ -459,36 +505,75 @@ export default function DaySession({
     };
   }, []);
 
-  // End the session if the tab is hidden or the page is going away. A hidden
-  // tab still gets a graceful end (and a scored attempt); an unloading page
-  // only gets a fire-and-forget cancel, since nothing can be awaited there.
   useEffect(() => {
     const onHidden = () => {
-      if (phaseRef.current === "live") {
-        void endSession(true);
-      } else {
-        const live = liveRef.current;
-        liveRef.current = null;
-        if (live) void live.cancel();
+      // Pause both countdowns (their effects gate on tabHidden).
+      hiddenAtRef.current = Date.now();
+      setTabHidden(true);
+      const live = liveRef.current;
+      const ph = phaseRef.current;
+      if (!live || (ph !== "live" && ph !== "starting")) return;
+      live.setTabHidden(true);
+      clearGraceTimer();
+      graceTimerRef.current = setTimeout(() => {
+        // Still hidden past the grace — end it. On iOS this timer may not
+        // fire until the tab is visible again; the visible handler
+        // re-checks the wall clock, so the grace is enforced either way.
+        if (document.visibilityState === "hidden") endForHidden();
+      }, HIDDEN_GRACE_MS);
+    };
+    const onVisible = async () => {
+      if (hiddenAtRef.current == null) return;
+      const elapsed = Date.now() - hiddenAtRef.current;
+      clearGraceTimer();
+      const live = liveRef.current;
+      const ph = phaseRef.current;
+      if (live && (ph === "live" || ph === "starting") && elapsed > HIDDEN_GRACE_MS) {
+        // Away too long — end gracefully, don't resume.
+        endForHidden();
+        return;
       }
+      hiddenAtRef.current = null;
+      if (live) {
+        // The mic tracks usually survive a backgrounded tab, but if iOS
+        // ended them, re-acquire and swap the transport BEFORE waking the
+        // session, so a reconnect can't connect with a dead mic.
+        if (!getLiveMicStream()) {
+          try {
+            const stream = await acquireMic();
+            micStreamRef.current = stream;
+            live.replaceMediaStream(stream);
+          } catch (err) {
+            setError(micErrorMessage(err));
+            void endSession(true);
+            return;
+          }
+        }
+        live.setTabHidden(false);
+      }
+      setTabHidden(false);
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") onHidden();
+      else void onVisible();
     };
     const onPageHide = () => {
+      // The page is going away: fire-and-forget cancel, since nothing can
+      // be awaited here. The visit is ending: release the held mic stream.
+      clearGraceTimer();
       const live = liveRef.current;
       liveRef.current = null;
       if (live) void live.cancel();
-      // The visit is ending: release the held mic stream.
       releaseMic();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("pagehide", onPageHide);
     return () => {
+      clearGraceTimer();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("pagehide", onPageHide);
     };
-  }, [endSession]);
+  }, [clearGraceTimer, endForHidden, endSession]);
 
   /** One POST /api/session call: create the interaction server-side and
    *  mint the ephemeral token. Extracted so the call can be pre-warmed
@@ -631,13 +716,14 @@ export default function DaySession({
   // down, and the timer still starts only on connect.
   useEffect(() => {
     if (phase !== "countdown") return;
+    if (tabHidden) return;
     if (countdown <= 0) {
       void startSession();
       return;
     }
     const t = setTimeout(() => setCountdown((c) => c - 1), 1000);
     return () => clearTimeout(t);
-  }, [phase, countdown, startSession]);
+  }, [phase, countdown, tabHidden, startSession]);
 
   // Tapping Start acquires the mic FIRST — before the countdown, before
   // /api/session, before any timer. A denied mic lands in the mic-denied
